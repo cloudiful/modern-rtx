@@ -1,0 +1,20 @@
+{
+  "name": "modern-rtx",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": ["apps/desktop", "apps/desktop/tools/typegen"],
+  "scripts": {
+    "dev": "cd apps/desktop && bun run dev",
+    "dev:backend": "bun run scripts/dev-backend.mjs",
+    "generate:api": "cd apps/desktop/tools/typegen && bun run generate",
+    "typecheck": "cd apps/desktop && bun run typecheck",
+    "test": "cd apps/desktop && bun run test",
+    "build": "cd apps/desktop && bun run build",
+    "check:generated": "bun run scripts/check-generated.mjs",
+    "test:scripts": "node --test scripts/generated-compare.test.mjs",
+    "desktop:dev": "cd apps/desktop && bun run desktop:dev",
+    "desktop:build": "cd apps/desktop && bun run desktop:build",
+    "desktop:info": "cd apps/desktop && bun run desktop:info"
+  }
+}

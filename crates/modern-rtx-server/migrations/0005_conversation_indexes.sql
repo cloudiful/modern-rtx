@@ -1,0 +1,21 @@
+-- modern-rtx durable store, schema version 5.
+--
+-- Adds the two indexes the recent-conversation query needs. Applied by
+-- `sqlx::migrate!("./migrations")` after `0004_legacy_inbound.sql`; applied
+-- files are never edited.
+--
+-- # Which index serves the query
+--
+-- `Store::recent_conversations` scans the caller's messages in either
+-- direction (`WHERE sender_id = ?1 OR recipient_id = ?1`) and groups them into
+-- one row per peer. The existing `messages_by_conversation` index is keyed by
+-- `conversation_key`, which the query does not know until it has chosen a peer,
+-- so it cannot serve this scan. SQLite's OR optimisation can use one index per
+-- branch, so each direction gets its own `(participant, created_at, id)` index;
+-- the trailing columns let a branch read its rows already in newest-first
+-- order and make the order total when two rows share an instant.
+--
+-- `legacy_peers` needs no new index: its primary key
+-- `(account_id, rtx_wire_id)` already provides the owner-prefixed scan.
+CREATE INDEX messages_by_sender ON messages(sender_id, created_at, id);
+CREATE INDEX messages_by_recipient ON messages(recipient_id, created_at, id);

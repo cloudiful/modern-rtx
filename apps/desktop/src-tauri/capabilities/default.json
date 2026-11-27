@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Minimal core capability for the modern-rtx demo shell; no fs/shell/process plugins.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

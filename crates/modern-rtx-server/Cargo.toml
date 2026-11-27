@@ -1,0 +1,47 @@
+[package]
+name = "modern-rtx-server"
+description = "Central native server for the modern-rtx local demo (HTTP JSON + authenticated WebSocket events)"
+default-run = "modern-rtx-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Development-only mock environment: a loopback, memory-only server with fixed
+# synthetic accounts and no RTX network access. Not enabled by default.
+dev-mock = []
+
+[lib]
+name = "modern_rtx_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "modern-rtx-server"
+path = "src/main.rs"
+
+[[bin]]
+name = "modern-rtx-dev-mock"
+path = "src/bin/dev_mock.rs"
+required-features = ["dev-mock"]
+
+[dependencies]
+modern-rtx-protocol.workspace = true
+modern-rtx-legacy-protocol = { path = "../modern-rtx-legacy-protocol" }
+modern-rtx-legacy-server = { path = "../modern-rtx-legacy-server" }
+modern-rtx-legacy-transport = { path = "../modern-rtx-legacy-transport" }
+axum.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+utoipa.workspace = true
+uuid.workspace = true
+time.workspace = true
+miniz_oxide = "0.8.0"
+url = "2"
+thiserror.workspace = true
+async-trait.workspace = true
+sqlx.workspace = true
+clap.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

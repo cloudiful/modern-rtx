@@ -1,0 +1,48 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/modern-rtx-protocol",
+    "crates/modern-rtx-server",
+    "crates/modern-rtx-legacy-protocol",
+    "crates/modern-rtx-legacy-server",
+    "crates/modern-rtx-legacy-transport",
+]
+default-members = [
+    "crates/modern-rtx-protocol",
+    "crates/modern-rtx-server",
+    "crates/modern-rtx-legacy-protocol",
+    "crates/modern-rtx-legacy-server",
+    "crates/modern-rtx-legacy-transport",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+modern-rtx-protocol = { path = "crates/modern-rtx-protocol" }
+axum = { version = "0.8", features = ["ws", "macros"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "time", "signal", "fs", "io-util"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+utoipa = { version = "6", features = ["axum_extras", "uuid", "time"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+thiserror = "2"
+async-trait = "0.1"
+sqlx = { version = "0.9", default-features = false, features = [
+    "runtime-tokio",
+    "sqlite",
+    "postgres",
+    "migrate",
+    "macros",
+    "derive",
+    "time",
+    "uuid",
+] }
+clap = { version = "4", features = ["derive"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

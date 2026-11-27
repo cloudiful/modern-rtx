@@ -1,0 +1,15 @@
+{
+  "name": "@modern-rtx/typegen",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Build-tool package: generates TypeScript types from the native OpenAPI document. Pinned to TypeScript 5.9.3 because openapi-typescript 7.13.0 requires the TypeScript 5 AST API; the application itself uses TypeScript 7.",
+  "scripts": {
+    "generate": "openapi-typescript ../../../../protocol/native-openapi.json -o ../../src/generated/native-api.d.ts",
+    "generate:out": "openapi-typescript ../../../../protocol/native-openapi.json -o"
+  },
+  "dependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

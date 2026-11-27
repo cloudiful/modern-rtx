@@ -1,0 +1,10 @@
+[package]
+name = "modern-rtx-legacy-transport"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+tokio = { workspace = true, features = ["io-util"] }
+modern-rtx-legacy-protocol = { path = "../modern-rtx-legacy-protocol" }

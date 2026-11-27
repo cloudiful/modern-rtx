@@ -1,0 +1,2005 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "modern-rtx native protocol",
+    "description": "Local loopback server for the modern-rtx native protocol. Sign-in is a real RTX account and password; this server is not hardened for production and has no TLS.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "`GET /health` — protocol version, no authentication required.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/analysis/module": {
+      "post": {
+        "tags": [
+          "analysis"
+        ],
+        "summary": "`POST /v1/analysis/module` — run one module-RPC probe on the caller's live\nlegacy session.",
+        "description": "The endpoint exists to reverse-engineer the legacy server's module RPCs.\nIt is only routed when the server was started with the module-probe\nvariable enabled; otherwise the path does not exist at all and the request\nfalls through like any unknown path.\n\nThe probe writes one module request frame on the account's existing session\nand returns whatever the server answered while the window was open. It\nrecords no message, touches no peer and never deletes anything: a command\nwhose name starts with `DEL_` is refused.",
+        "operationId": "probe_module",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModuleProbeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModuleProbeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/contacts": {
+      "get": {
+        "tags": [
+          "contacts"
+        ],
+        "summary": "`GET /v1/contacts` — the caller's traffic-derived and manual contacts.",
+        "operationId": "list_contacts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "contacts"
+        ],
+        "summary": "`POST /v1/contacts` — add a manual contact.",
+        "description": "A name that traffic already recorded answers `409`: the traffic-derived row\nis read-only and promoting it would make a protocol-owned entry editable.",
+        "operationId": "add_contact",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddContactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateContactResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/contacts/{peer}": {
+      "delete": {
+        "tags": [
+          "contacts"
+        ],
+        "summary": "`DELETE /v1/contacts/{peer}` — remove a manual contact.",
+        "description": "The contact entry is deleted; its messages are **not**, so the history stays\nreadable. An RTX-derived peer answers `409`.",
+        "operationId": "delete_contact",
+        "parameters": [
+          {
+            "name": "peer",
+            "in": "path",
+            "description": "The peer's RTX account name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteContactResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "contacts"
+        ],
+        "summary": "`PATCH /v1/contacts/{peer}` — set or clear a manual contact's remark.",
+        "description": "Only a `manual` contact can be edited; an RTX-derived peer answers `409`.",
+        "operationId": "update_contact",
+        "parameters": [
+          {
+            "name": "peer",
+            "in": "path",
+            "description": "The peer's RTX account name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateContactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateContactResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations": {
+      "get": {
+        "tags": [
+          "conversations"
+        ],
+        "summary": "`GET /v1/conversations` — the caller's conversations, newest first.",
+        "operationId": "list_conversations",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/conversations/{peer}": {
+      "delete": {
+        "tags": [
+          "conversations"
+        ],
+        "summary": "`DELETE /v1/conversations/{peer}` — delete the caller's messages with one\npeer.",
+        "description": "Only the caller's own copy is removed, in either direction. Another\nparticipant's rows and the address-book entry are untouched.",
+        "operationId": "delete_conversation",
+        "parameters": [
+          {
+            "name": "peer",
+            "in": "path",
+            "description": "The peer's RTX account name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteConversationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/directory": {
+      "get": {
+        "tags": [
+          "directory"
+        ],
+        "summary": "`GET /v1/directory` — one bounded page of the caller's RTX directory.",
+        "description": "The directory is a read-only, flat address book: the account and its display\nname. It is account-isolated, never merged into the contacts endpoints, and\nits rows carry no department name or tree because the source has none.",
+        "operationId": "get_directory",
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Rows to skip, ordered by account.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Rows to return, at most 100.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Case-insensitive substring over account and display name.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectoryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/directory/refresh": {
+      "post": {
+        "tags": [
+          "directory"
+        ],
+        "summary": "`POST /v1/directory/refresh` — start a sync and report the current status.",
+        "description": "One sync per account runs at a time and repeat requests inside the cooldown\nare coalesced, so the endpoint cannot be turned into a retry storm. It\nreturns the status, never the download.",
+        "operationId": "refresh_directory",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectoryRefreshResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/events": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "`GET /v1/events` — upgrade to the authenticated event stream.",
+        "description": "The first client frame must be `{\"type\":\"authenticate\", ...}`; the server\nthen sends `ready` and subsequent `message`/`error` frames. See\n`protocol/native-protocol.md` for the full semantics.",
+        "operationId": "events",
+        "responses": {
+          "101": {
+            "description": "WebSocket upgrade to the authenticated event stream"
+          }
+        }
+      }
+    },
+    "/v1/logout": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "`POST /v1/logout` — sign the caller's account out everywhere.",
+        "description": "The account-wide logout revokes every web session that existed when this\nrequest arrived, records a durable suppression and closes the live RTX\nsession, so no queued send or background reconnect can sign the account\nback in. It preserves the account row, the stored gateway configuration and\nbinding, the message history and the images; only a new successful\ncredential sign-in (`POST /v1/sessions`) clears the suppression.\n\nThe request has no body: the account is derived from the bearer token. A\nsign-in that completed after this request arrived survives, and the response\nthen reports `signed_out: false` instead of pretending it revoked it.",
+        "operationId": "logout",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogoutResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/messages": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "`GET /v1/messages?peer=...` — conversation history with one peer.",
+        "operationId": "list_messages",
+        "parameters": [
+          {
+            "name": "peer",
+            "in": "query",
+            "description": "The other participant of the conversation.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "`POST /v1/messages` — accept a message; sender is derived from the token.",
+        "operationId": "send_message",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/messages/{message_id}/file": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "`GET /v1/messages/{message_id}/file` — the stored ordinary-file bytes.",
+        "description": "The caller must be a participant of the message. The bytes are served\n`attachment`-only as `application/octet-stream` with `private, no-store` and\n`nosniff`, so a browser never renders a received file inline; the message\nJSON carries only the bounded [`modern_rtx_protocol::MessageFileInfo`], never\nthe bytes or the legacy transfer key.",
+        "operationId": "message_file",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "description": "Stored message id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File bytes",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/messages/{message_id}/image": {
+      "get": {
+        "tags": [
+          "messages"
+        ],
+        "summary": "`GET /v1/messages/{message_id}/image` — the stored image bytes.",
+        "description": "The caller must be a participant of the message. The bytes are served with\n`private, no-store` caching and `nosniff`, and the message JSON carries only\nthe bounded [`modern_rtx_protocol::MessageImageInfo`], never the bytes or the\nlegacy transfer key.",
+        "operationId": "message_image",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "description": "Stored message id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Image bytes",
+            "content": {
+              "image/png": {}
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/peers": {
+      "get": {
+        "tags": [
+          "peers"
+        ],
+        "summary": "`GET /v1/peers` — peers the caller has addressed or heard from.",
+        "operationId": "list_peers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeersResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/session": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "`GET /v1/session` — revalidate the caller's bearer token.",
+        "description": "The response carries the identity and expiry only. It never carries the\ntoken, a password or any derived credential material, so a client that\npersisted a token can confirm it is still valid without replaying anything\nelse.",
+        "operationId": "get_session",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "`POST /v1/sessions` — sign in with a real RTX account and password.",
+        "description": "The RTX account name, the server address and the password are all required;\nthe LOGIN attempt is the password verification and the resulting session is\nthe legacy session.\n\nThis is the only sign-in. A request missing any required field is a `400`\nthat names the missing fields.",
+        "operationId": "create_session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateSessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AddContactRequest": {
+        "type": "object",
+        "description": "Request body of `POST /v1/contacts`.",
+        "required": [
+          "peer_id"
+        ],
+        "properties": {
+          "peer_id": {
+            "type": "string",
+            "description": "The RTX account name to add."
+          },
+          "remark": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional local remark."
+          }
+        }
+      },
+      "ClientFrame": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "token",
+              "protocol_version",
+              "type"
+            ],
+            "properties": {
+              "protocol_version": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "token": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "authenticate"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "First and only client-originated WebSocket frame schema.\n\nThe client must send exactly one [`ClientFrame::Authenticate`] frame directly\nafter the upgrade; the server then emits [`ServerFrame::Ready`]."
+      },
+      "Contact": {
+        "type": "object",
+        "description": "One address-book entry.\n\n`remark` is a local label. It is never sent on the wire and never changes how\na message is addressed or routed; it only changes how the entry is shown.",
+        "required": [
+          "user_id",
+          "display_name",
+          "realm",
+          "native_enrolled",
+          "source"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "description": "The name traffic carried (or the account name for a manual contact)."
+          },
+          "native_enrolled": {
+            "type": "boolean",
+            "description": "Whether the peer is an activated native account."
+          },
+          "realm": {
+            "$ref": "#/components/schemas/Realm"
+          },
+          "remark": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The user's local label for a manual contact, absent otherwise."
+          },
+          "source": {
+            "$ref": "#/components/schemas/ContactSource",
+            "description": "Which address book owns this entry."
+          },
+          "user_id": {
+            "type": "string",
+            "description": "The peer's RTX account name."
+          }
+        }
+      },
+      "ContactSource": {
+        "type": "string",
+        "description": "Where an address-book entry came from.\n\n`rtx` entries are derived from real traffic and are read-only here; `manual`\nentries were added by the user and support a local remark and deletion.",
+        "enum": [
+          "rtx",
+          "manual"
+        ]
+      },
+      "ContactsResponse": {
+        "type": "object",
+        "description": "Response of `GET /v1/contacts`.",
+        "required": [
+          "contacts"
+        ],
+        "properties": {
+          "contacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Contact"
+            }
+          }
+        }
+      },
+      "ConversationSummary": {
+        "type": "object",
+        "description": "One conversation in the caller's sidebar.\n\nThe peer is computed server-side from `(sender_id, recipient_id)` against\nthe caller, so a client never has to decide which side is \"the other one\".",
+        "required": [
+          "peer_id",
+          "last_message_at",
+          "last_body",
+          "last_route",
+          "native"
+        ],
+        "properties": {
+          "last_body": {
+            "type": "string",
+            "description": "Bounded preview of the newest message body."
+          },
+          "last_message_at": {
+            "type": "string",
+            "description": "Instant of the newest message in the thread, RFC 3339 UTC."
+          },
+          "last_route": {
+            "$ref": "#/components/schemas/Route",
+            "description": "Route stored with the newest message."
+          },
+          "native": {
+            "type": "boolean",
+            "description": "Whether the peer is an activated native account."
+          },
+          "peer_id": {
+            "type": "string",
+            "description": "The other participant of the thread."
+          }
+        }
+      },
+      "ConversationsResponse": {
+        "type": "object",
+        "description": "Response of `GET /v1/conversations`.",
+        "required": [
+          "conversations"
+        ],
+        "properties": {
+          "conversations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConversationSummary"
+            }
+          }
+        }
+      },
+      "CreateSessionRequest": {
+        "type": "object",
+        "description": "Request body of `POST /v1/sessions`.\n\nA sign-in is always a real RTX sign-in: the account name, the RTX server\naddress and the password are all required. A request that omits any of them\nis rejected with a `400` that names the missing fields, before any\nconnection is attempted.\n\nThe `Debug` implementation is written by hand and never prints the\npassword: a derived `Debug` would make an incidental `{:?}` in a log line\nor a test failure message leak it.",
+        "required": [
+          "user_id",
+          "server_host",
+          "server_port",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The RTX password.\n\nIt must be **ASCII-only** and at most **16 characters** for the same\nreason the credential derivation enforces: this build has no code-page\nconverter, so a non-ASCII password would derive digests the legacy\nserver rejects. It lives only in this request body: it is never echoed,\nstored, logged or put in a URL, and only the derived compatibility\ndigests are persisted."
+          },
+          "server_host": {
+            "type": "string",
+            "description": "RTX server host: a bare hostname or IP literal, never a URL."
+          },
+          "server_port": {
+            "type": "integer",
+            "format": "int32",
+            "description": "RTX server TCP port.",
+            "minimum": 0
+          },
+          "user_id": {
+            "type": "string",
+            "description": "The RTX account name to sign in as."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateSessionResponse": {
+        "type": "object",
+        "description": "Response of `POST /v1/sessions`.",
+        "required": [
+          "token",
+          "user",
+          "expires_at",
+          "protocol_version",
+          "session_connected"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string"
+          },
+          "protocol_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "session_connected": {
+            "type": "boolean",
+            "description": "Whether a live legacy RTX session is held for the account.\n\nA successful credential sign-in holds the session whose LOGIN verified\nthe password, so it answers `true`; a session issued without a live\nconnection answers `false`."
+          },
+          "token": {
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/User"
+          }
+        }
+      },
+      "DeleteContactResponse": {
+        "type": "object",
+        "description": "Response of `DELETE /v1/contacts/{peer}`.\n\nThe contact entry is removed; its messages are **not**. The history stays\nreadable through `GET /v1/messages?peer=`.",
+        "required": [
+          "removed"
+        ],
+        "properties": {
+          "removed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DeleteConversationResponse": {
+        "type": "object",
+        "description": "Response of `DELETE /v1/conversations/{peer}`.\n\n`removed` is the number of the caller's messages deleted. The peer's own\nrows (another caller's copy) and the address-book entry are untouched.",
+        "required": [
+          "removed"
+        ],
+        "properties": {
+          "removed": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "DirectoryEntry": {
+        "type": "object",
+        "description": "One flat read-only directory entry: the addressable account and its name.\n\nThere is deliberately no department field: the source document carries\ndepartment ids only, without a name or a parent, so a tree would have to be\ninvented. The original casing of both strings is preserved.",
+        "required": [
+          "account",
+          "display_name"
+        ],
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "The account (`NICK`); the identity a chat is opened to."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "The display name (`NAME`)."
+          }
+        }
+      },
+      "DirectoryRefreshResponse": {
+        "type": "object",
+        "description": "Response of `POST /v1/directory/refresh`.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/DirectoryStatus",
+            "description": "The status right after the request was accepted."
+          }
+        }
+      },
+      "DirectoryResponse": {
+        "type": "object",
+        "description": "Response of `GET /v1/directory`.\n\nThe snapshot is paged: `entries` is at most 100 rows, and `offset` echoes\nthe requested window. A caller pages until it receives fewer than `limit`\nrows. The counts come from the stored snapshot, never from the page.",
+        "required": [
+          "status",
+          "entries",
+          "offset",
+          "limit"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectoryEntry"
+            },
+            "description": "One page of entries, ordered by account."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Requested limit (bounded to 100).",
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Requested offset.",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/DirectoryStatus",
+            "description": "Current sync status and counts."
+          }
+        }
+      },
+      "DirectoryStatus": {
+        "type": "object",
+        "description": "Synchronisation state of one account's RTX directory.",
+        "required": [
+          "state",
+          "member_count",
+          "department_count"
+        ],
+        "properties": {
+          "department_count": {
+            "type": "integer",
+            "description": "Departments in the stored snapshot (membership evidence only).",
+            "minimum": 0
+          },
+          "failure_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The bounded failure code of the last attempt, when it failed."
+          },
+          "last_attempt_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the last attempt ended, if one ran."
+          },
+          "member_count": {
+            "type": "integer",
+            "description": "Members in the stored snapshot.",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string",
+            "description": "`never`, `synced`, `failed` or `syncing`."
+          },
+          "synced_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the stored snapshot was written."
+          }
+        }
+      },
+      "ErrorCode": {
+        "type": "string",
+        "description": "Bounded, machine-readable error codes.",
+        "enum": [
+          "invalid_request",
+          "unauthorized",
+          "forbidden_origin",
+          "not_found",
+          "conflict",
+          "capacity_exceeded",
+          "unsupported_protocol",
+          "payload_too_large",
+          "provider_unavailable",
+          "internal"
+        ]
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "description": "Error body returned by the HTTP surface and (as a frame) by WebSocket.",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "GatewayOutcome": {
+        "type": "string",
+        "description": "Outcome of the server-side gateway for a legacy-routed message.\n\nA simulated outcome is **not** legacy delivery or read.\n\n`accepted` is the strongest claim this enum makes about a real legacy\nserver: the server answered the chat frame with the observed status byte\n`0x01`. It does **not** claim that the peer received, displayed or read the\nmessage, nor that the frame reached the intended recipient.",
+        "enum": [
+          "not_applicable",
+          "simulated",
+          "unavailable",
+          "unreachable",
+          "connection_lost",
+          "not_encodable",
+          "accepted",
+          "refused",
+          "unrecognised_reply",
+          "reply_timeout",
+          "prelude_refused",
+          "image_upload_failed",
+          "file_upload_failed",
+          "pending",
+          "delivery_not_implemented",
+          "received"
+        ]
+      },
+      "HealthResponse": {
+        "type": "object",
+        "description": "Response of `GET /health`.",
+        "required": [
+          "protocol_version"
+        ],
+        "properties": {
+          "protocol_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "LogoutResponse": {
+        "type": "object",
+        "description": "Response of `POST /v1/logout`.\n\nThe account-wide logout revokes every web session that existed when the\nrequest arrived and suppresses the stored legacy binding, so no queued send\nor background reconnect can sign the account back in. The response is\nhonest about a race: when a sign-in completed after the logout request,\nthat newer session survives and `signed_out` is `false`.",
+        "required": [
+          "revoked_sessions",
+          "signed_out"
+        ],
+        "properties": {
+          "revoked_sessions": {
+            "type": "integer",
+            "description": "Session rows removed by this request.",
+            "minimum": 0
+          },
+          "signed_out": {
+            "type": "boolean",
+            "description": "Whether the account is now signed out account-wide."
+          }
+        }
+      },
+      "Message": {
+        "type": "object",
+        "description": "A server-accepted message.\n\n`sender_id` is always derived server-side from the session token. A message\nbeing server-accepted is not a delivery or read receipt.",
+        "required": [
+          "message_id",
+          "client_message_id",
+          "sender_id",
+          "recipient_id",
+          "conversation",
+          "body",
+          "created_at",
+          "route",
+          "gateway_outcome"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "client_message_id": {
+            "type": "string"
+          },
+          "conversation": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "file": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MessageFileInfo",
+                "description": "Inline ordinary-file metadata, when the message carried a received file."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gateway_outcome": {
+            "$ref": "#/components/schemas/GatewayOutcome",
+            "description": "Gateway outcome stored with the route; `not_applicable` for a native route."
+          },
+          "image": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MessageImageInfo",
+                "description": "Inline image metadata, when the message carried a received image."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message_id": {
+            "type": "string"
+          },
+          "recipient_id": {
+            "type": "string"
+          },
+          "route": {
+            "$ref": "#/components/schemas/Route",
+            "description": "Route chosen once when the message was first accepted; immutable on retry."
+          },
+          "sender_id": {
+            "type": "string"
+          }
+        }
+      },
+      "MessageFileInfo": {
+        "type": "object",
+        "description": "Whether a stored message has an inline file, and its display name.\n\nThe bytes are served by the authenticated message-file route; they are never\npart of the message JSON, and the legacy transfer `KEY` is never stored in or\nreturned by this type.",
+        "required": [
+          "file_name",
+          "byte_len"
+        ],
+        "properties": {
+          "byte_len": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Stored file size in bytes.",
+            "minimum": 0
+          },
+          "file_name": {
+            "type": "string",
+            "description": "Display name the sender attached, already a validated basename."
+          }
+        }
+      },
+      "MessageImageInfo": {
+        "type": "object",
+        "description": "Whether a stored message has an inline image, and its shape.\n\nThe bytes are served by the authenticated message-image route; they are\nnever part of the message JSON, and the legacy transfer `KEY` is never\nstored in or returned by this type.",
+        "required": [
+          "content_type",
+          "byte_len"
+        ],
+        "properties": {
+          "byte_len": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Stored image size in bytes.",
+            "minimum": 0
+          },
+          "content_type": {
+            "type": "string",
+            "description": "Media type of the stored image, for example `image/png`."
+          }
+        }
+      },
+      "MessagesResponse": {
+        "type": "object",
+        "description": "Response of `GET /v1/messages`.",
+        "required": [
+          "messages"
+        ],
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            }
+          }
+        }
+      },
+      "ModuleProbeArgs": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        },
+        "propertyNames": {
+          "type": "string"
+        }
+      },
+      "ModuleProbeReply": {
+        "type": "object",
+        "description": "One module reply the server pushed back during the probe window.",
+        "required": [
+          "command_word",
+          "plaintext_hex",
+          "plaintext_text"
+        ],
+        "properties": {
+          "class": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The module class the payload carried, when it carried one."
+          },
+          "command_item": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `Command` item of the payload, when it carried one."
+          },
+          "command_word": {
+            "type": "string",
+            "description": "The frame's command word, for example `0x0c01`."
+          },
+          "guid": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The echoed request GUID, when the payload carried one."
+          },
+          "plaintext_hex": {
+            "type": "string",
+            "description": "The decrypted payload as hexadecimal, bounded to the first 512 bytes."
+          },
+          "plaintext_text": {
+            "type": "string",
+            "description": "The decrypted payload as printable UTF-16 text."
+          }
+        }
+      },
+      "ModuleProbeRequest": {
+        "type": "object",
+        "description": "Request body of `POST /v1/analysis/module`.\n\nThe endpoint is a reverse-engineering probe for the legacy module RPC. It\nis only routed when the server was started with the module-probe variable\nenabled; otherwise the path does not exist at all.",
+        "required": [
+          "module",
+          "command"
+        ],
+        "properties": {
+          "args": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModuleProbeArgs",
+                "description": "The extra property items, appended after the `Command` item.\n\nSome commands need the identity of the message they ask for, for\nexample `GET_OFFMSG_TXT_EX3` and its `MsgID`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "command": {
+            "type": "string",
+            "description": "The module command, for example `GET_ORGSTRUCT_SORT_STRATEGY`.\n\nA command whose name starts with `DEL_` is refused: the probe never\ndeletes anything."
+          },
+          "max_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many plaintext bytes a rendered reply carries.\n\nIt is clamped to `128..=65536` and defaults to `512`.",
+            "minimum": 0
+          },
+          "module": {
+            "type": "string",
+            "description": "The module class and type, for example `Tencent.RTX.OrgStruct`."
+          },
+          "receiver": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The receiver-list token, for example a braced GUID.\n\nIt defaults to the caller's own RTX account name."
+          },
+          "recip": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The module's opaque recipient byte.\n\nIt defaults to the value observed for the module: `248` (`0xf8`) for\n`Tencent.RTX.OrgStruct`, `92` (`0x5c`) for `Tencent.RTX.RTXCPro` and `0`\nfor every other module.",
+            "minimum": 0
+          },
+          "timeout_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How long to keep reading replies, in milliseconds.\n\nIt is clamped to `200..=30000` and defaults to `5000`.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "ModuleProbeResponse": {
+        "type": "object",
+        "description": "Response of `POST /v1/analysis/module`.\n\nIt carries the frame the probe sent and whatever the server answered while\nthe window was open. It never carries a key, a seed, a digest or a session\ntoken.",
+        "required": [
+          "sent",
+          "replies",
+          "unrelated",
+          "status_replies"
+        ],
+        "properties": {
+          "replies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleProbeReply"
+            },
+            "description": "The module replies that correlate with this probe: a reply carries the\nprobe's receiver token, or its class equals the requested module."
+          },
+          "sent": {
+            "$ref": "#/components/schemas/ModuleProbeSent",
+            "description": "The frame the probe sent."
+          },
+          "status_replies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleProbeStatusReply"
+            },
+            "description": "The status replies that arrived during the window."
+          },
+          "unrelated": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleProbeReply"
+            },
+            "description": "The module replies that correlate with neither: a late answer of an\nearlier probe, for example. They are rendered, never dropped."
+          }
+        }
+      },
+      "ModuleProbeSent": {
+        "type": "object",
+        "description": "The frame the probe put on the wire.",
+        "required": [
+          "sequence",
+          "class",
+          "recip",
+          "receiver"
+        ],
+        "properties": {
+          "class": {
+            "type": "string",
+            "description": "The module class the frame carried."
+          },
+          "receiver": {
+            "type": "string",
+            "description": "The receiver-list token the frame carried."
+          },
+          "recip": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The opaque recipient byte the frame carried.",
+            "minimum": 0
+          },
+          "sequence": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The frame's sequence number.",
+            "minimum": 0
+          }
+        }
+      },
+      "ModuleProbeStatusReply": {
+        "type": "object",
+        "description": "One status reply the server pushed back during the probe window.",
+        "required": [
+          "command_word",
+          "status"
+        ],
+        "properties": {
+          "command_word": {
+            "type": "string",
+            "description": "The frame's command word, for example `0x0c00`."
+          },
+          "status": {
+            "type": "string",
+            "description": "The status the reply carried, for example `accepted`."
+          }
+        }
+      },
+      "PeersResponse": {
+        "type": "object",
+        "description": "Response of `GET /v1/peers`.\nThe peers are derived from real traffic: names the caller addressed into the\nlegacy gateway, peers that pushed messages to the caller, and manual\ncontacts the caller added. The RTX server's own roster is not synced.",
+        "required": [
+          "peers"
+        ],
+        "properties": {
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Contact"
+            }
+          }
+        }
+      },
+      "Realm": {
+        "type": "string",
+        "description": "Account realm: whose directory an account belongs to.\n\nDisplay names are never keys; the stable `user_id` is the account identity.",
+        "enum": [
+          "rtx"
+        ]
+      },
+      "Route": {
+        "type": "string",
+        "description": "Server-selected route of an accepted message.",
+        "enum": [
+          "native",
+          "legacy_gateway",
+          "legacy_inbound"
+        ]
+      },
+      "SendMessageFile": {
+        "type": "object",
+        "description": "One outbound ordinary file attached to a message request.\n\nThe bytes are transported as standard base64 inside the authenticated JSON\nbody and bounded before decode. `file_name` is the display name; the server\nvalidates it as a basename and never uses it as a filesystem path.",
+        "required": [
+          "file_name",
+          "data_base64"
+        ],
+        "properties": {
+          "data_base64": {
+            "type": "string",
+            "description": "Standard base64 of the file bytes."
+          },
+          "file_name": {
+            "type": "string",
+            "description": "Display name of the file, for example `quarterly report.pdf`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SendMessageImage": {
+        "type": "object",
+        "description": "One outbound image attached to a message request.\n\nThe bytes are transported as standard base64 inside the authenticated JSON\nbody. The server bounds the decoded length, derives the media type from the\nbytes rather than trusting a caller string, and never uses this payload as a\nfile path.",
+        "required": [
+          "data_base64"
+        ],
+        "properties": {
+          "data_base64": {
+            "type": "string",
+            "description": "Standard base64 of the image bytes."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SendMessageRequest": {
+        "type": "object",
+        "description": "Request body of `POST /v1/messages`.",
+        "required": [
+          "client_message_id",
+          "recipient_id",
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "client_message_id": {
+            "type": "string"
+          },
+          "file": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SendMessageFile",
+                "description": "An optional ordinary file to upload to RTX and announce with the message.\n\nAt most one of `image` and `file` may be set."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SendMessageImage",
+                "description": "An optional image to upload to RTX and announce with the message."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recipient_id": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ServerFrame": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "user",
+              "protocol_version",
+              "type"
+            ],
+            "properties": {
+              "protocol_version": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "ready"
+                ]
+              },
+              "user": {
+                "$ref": "#/components/schemas/User"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "message",
+              "type"
+            ],
+            "properties": {
+              "message": {
+                "$ref": "#/components/schemas/Message"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "message"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Nonsensitive invalidation signal: the account directory changed.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "contacts_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Nonsensitive invalidation signal: the RTX directory snapshot changed.\n\nIt is sent to the account whose sync committed the snapshot, so a client\nrefetches the first page instead of trusting a stale list.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "directory_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The account was signed out account-wide, possibly from another client.\n\nThe server sends this frame before closing the socket so a revoked\nclient clears its local state instead of believing it is still signed\nin. It carries no account data.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "access_revoked"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "code",
+              "message",
+              "type"
+            ],
+            "properties": {
+              "code": {
+                "$ref": "#/components/schemas/ErrorCode"
+              },
+              "message": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "error"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Server-originated WebSocket frame schema."
+      },
+      "SessionResponse": {
+        "type": "object",
+        "description": "Response of `GET /v1/session`.\n\nIt lets a client revalidate a token it persisted earlier: it carries the\ncaller's identity and expiry, mirroring [`CreateSessionResponse::user`], but\nnever the token itself.",
+        "required": [
+          "user",
+          "expires_at",
+          "protocol_version",
+          "session_connected"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "description": "Absolute expiry of the session, RFC 3339 UTC."
+          },
+          "protocol_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "session_connected": {
+            "type": "boolean",
+            "description": "Whether a live legacy RTX session is held for the account."
+          },
+          "user": {
+            "$ref": "#/components/schemas/User",
+            "description": "The identity the token authenticates."
+          }
+        }
+      },
+      "UpdateContactRequest": {
+        "type": "object",
+        "description": "Request body of `PATCH /v1/contacts/{peer}`.\n\n`null` (or an absent field) clears the remark. Only a manual contact can be\nedited; an RTX-derived peer answers `409`.",
+        "properties": {
+          "remark": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "UpdateContactResponse": {
+        "type": "object",
+        "description": "Response of `PATCH /v1/contacts/{peer}`.",
+        "required": [
+          "contact"
+        ],
+        "properties": {
+          "contact": {
+            "$ref": "#/components/schemas/Contact"
+          }
+        }
+      },
+      "User": {
+        "type": "object",
+        "description": "An account known to the server.",
+        "required": [
+          "user_id",
+          "display_name",
+          "realm",
+          "native_enrolled"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string"
+          },
+          "native_enrolled": {
+            "type": "boolean",
+            "description": "Whether this account is activated (enrolled) in the native system."
+          },
+          "realm": {
+            "$ref": "#/components/schemas/Realm"
+          },
+          "user_id": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
