@@ -26,3 +26,6 @@ apps/desktop/src-tauri/gen/
 .env.local
 .env.*.local
 !.env.example
+
+bun.lock
+Cargo.lock
