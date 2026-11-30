@@ -4,8 +4,11 @@
 // message, captures traffic or starts Vite.
 //
 // The runtime root is preserved across restarts: the helper only writes a pid
-// record and log files there. A `--database`/`--images-dir` pair is never
-// deleted, so pointing it at an existing isolated dev root keeps that state.
+// record and log files there. The attachment root below it is never deleted, so
+// pointing it at an existing isolated dev root keeps that state.
+//
+// The backend is PostgreSQL-only: `DATABASE_URL` must be inherited from the
+// environment. There is no SQLite file and no in-memory mode any more.
 
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -29,16 +32,16 @@ const defaultMockBind = "127.0.0.1:8791";
 const usage = `Usage: bun run dev:backend [options]
 
 Rebuilds the modern-rtx backend with the default repo-root target/ and restarts
-the copy this helper previously started. Existing SQLite/images are preserved.
+the copy this helper previously started. The backend stores everything in
+PostgreSQL; DATABASE_URL must be set in the environment.
 
 Options:
   --runtime-root <dir>  Runtime root (default: data/dev-backend). Holds
-                        state.sqlite, images/ and logs/ unless overridden.
-  --database <path>     SQLite file (default: <runtime-root>/state.sqlite).
-  --images-dir <path>   Image directory (default: <runtime-root>/images).
+                        attachments/ and logs/ unless overridden.
+  --attachments-dir <p>  Attachment root (default: <runtime-root>/attachments).
   --bind <addr>         Loopback bind (server default ${defaultServerBind}).
   --allow-origin <o>    Exact browser origin to allow; repeatable.
-  --mock                Build/run the in-memory dev mock (${defaultMockBind}).
+  --mock                Build/run the synthetic dev mock (${defaultMockBind}).
   --release             Build the release profile.
   --no-start            Build only; leave the backend stopped.
   -h, --help            Show this help.
@@ -55,8 +58,7 @@ function fail(message) {
 function parseArgs(argv) {
   const options = {
     runtimeRoot: join(repoRoot, "data", "dev-backend"),
-    database: null,
-    imagesDir: null,
+    attachmentsDir: null,
     bind: null,
     allowOrigins: [],
     mock: false,
@@ -77,12 +79,8 @@ function parseArgs(argv) {
         options.runtimeRoot = resolve(process.cwd(), takeValue(index, arg));
         index += 1;
         break;
-      case "--database":
-        options.database = resolve(process.cwd(), takeValue(index, arg));
-        index += 1;
-        break;
-      case "--images-dir":
-        options.imagesDir = resolve(process.cwd(), takeValue(index, arg));
+      case "--attachments-dir":
+        options.attachmentsDir = resolve(process.cwd(), takeValue(index, arg));
         index += 1;
         break;
       case "--bind":
@@ -111,9 +109,6 @@ function parseArgs(argv) {
         fail(`unknown argument ${arg}\n\n${usage}`);
     }
   }
-  if (options.mock && (options.database !== null || options.imagesDir !== null)) {
-    fail("--mock keeps everything in memory; it does not accept --database or --images-dir");
-  }
   return options;
 }
 
@@ -121,14 +116,13 @@ const options = parseArgs(process.argv.slice(2));
 const profile = options.release ? "release" : "debug";
 const binary = options.mock ? mockBinary : serverBinary;
 const expectedExe = join(repoRoot, "target", profile, binary);
-const database = options.mock
-  ? null
-  : (options.database ?? join(options.runtimeRoot, "state.sqlite"));
-const imagesDir = options.mock
-  ? null
-  : (options.imagesDir ?? join(options.runtimeRoot, "images"));
+const attachmentsDir = options.attachmentsDir ?? join(options.runtimeRoot, "attachments");
 const logsDir = join(options.runtimeRoot, "logs");
 const pidFile = join(options.runtimeRoot, "server.pid.json");
+const databaseUrl = process.env.DATABASE_URL;
+if (!databaseUrl || databaseUrl.trim() === "") {
+  fail("DATABASE_URL is required: the backend stores everything in PostgreSQL");
+}
 
 function normalized(value) {
   return value === null || value === undefined ? "" : resolve(value).toLowerCase();
@@ -368,14 +362,8 @@ async function start() {
   if (options.bind !== null) {
     args.push("--bind", options.bind);
   }
-  if (!options.mock) {
-    mkdirSync(dirname(database), { recursive: true });
-    mkdirSync(imagesDir, { recursive: true });
-    if (existsSync(database)) {
-      console.log(`dev-backend: preserving existing database ${database}`);
-    }
-    args.push("--database", database, "--images-dir", imagesDir);
-  }
+  mkdirSync(attachmentsDir, { recursive: true });
+  args.push("--attachments-dir", attachmentsDir);
   for (const origin of options.allowOrigins) {
     args.push("--allow-origin", origin);
   }
@@ -423,8 +411,7 @@ async function start() {
         exe: expectedExe,
         createdAt: identity.CreationDate,
         runtimeRoot: options.runtimeRoot,
-        database,
-        imagesDir,
+        attachmentsDir,
         startedAt: new Date().toISOString(),
         args,
       },

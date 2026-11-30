@@ -28,4 +28,7 @@ apps/desktop/src-tauri/gen/
 !.env.example
 
 bun.lock
+!/bun.lock
 Cargo.lock
+!/Cargo.lock
+!/apps/desktop/src-tauri/Cargo.lock

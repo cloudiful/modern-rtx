@@ -4,6 +4,11 @@
 //! with a fixed synthetic account directory, a sentinel password and no RTX
 //! network access. It is built only with the `dev-mock` feature and is never
 //! the production binary. See `doc/dev-mock.md` for scope and limitations.
+//!
+//! The store is PostgreSQL, like the ordinary server, but it uses its own
+//! schema: the mock claims a fresh schema with an ownership marker and refuses
+//! a schema that holds another database, so the real application state is
+//! never touched.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -16,7 +21,14 @@ use modern_rtx_server::dev_directory::{
 };
 use modern_rtx_server::dev_mock::{DevMock, DevMockGateway};
 use modern_rtx_server::state::{AppState, Config, parse_allowed_origin};
-use modern_rtx_server::store::{MemoryStore, SqliteStore, Store};
+use modern_rtx_server::store::{PostgresStore, Store, postgres};
+
+/// Environment variable that names the PostgreSQL database to use.
+const ENV_DATABASE_URL: &str = "DATABASE_URL";
+/// Environment variable that names the attachment root when the flag is absent.
+const ENV_ATTACHMENTS_DIR: &str = "MODERN_RTX_ATTACHMENTS_DIR";
+/// Default attachment root, relative to the working directory.
+const DEFAULT_ATTACHMENTS_DIR: &str = "data/attachments";
 
 /// Loopback port chosen apart from the production default (`8787`) and the
 /// other local services used during development.
@@ -32,14 +44,11 @@ struct Cli {
     /// Loopback bind address.
     #[arg(long, default_value = DEV_DEFAULT_BIND)]
     bind: String,
-    /// Persist accounts, sessions, messages, contacts and the synthetic
-    /// directory in this SQLite file. Without it everything is in memory.
+    /// Directory for accepted image and file bytes. Defaults to
+    /// `MODERN_RTX_ATTACHMENTS_DIR`, or `data/attachments` when that variable is
+    /// unset.
     #[arg(long, value_name = "PATH")]
-    database: Option<PathBuf>,
-    /// Directory for accepted image bytes. Defaults to `images` beside the
-    /// database file; requires `--database`.
-    #[arg(long, value_name = "PATH")]
-    images_dir: Option<PathBuf>,
+    attachments_dir: Option<PathBuf>,
     /// Number of synthetic directory members (including the fixed accounts).
     #[arg(long, value_name = "COUNT", default_value_t = DEFAULT_DIRECTORY_MEMBERS)]
     directory_members: usize,
@@ -66,6 +75,28 @@ fn main() {
         eprintln!("refusing non-loopback bind {addr}; the dev mock is loopback-only");
         std::process::exit(2);
     }
+
+    // The database is required: the mock has no in-memory mode and no file
+    // fallback. The URL itself is never logged.
+    let database_url = match std::env::var(ENV_DATABASE_URL) {
+        Ok(url) if !url.trim().is_empty() => url,
+        _ => {
+            eprintln!(
+                "{ENV_DATABASE_URL} is required: set it to a PostgreSQL connection URL \
+                 whose search path names the schema this mock may own"
+            );
+            std::process::exit(2);
+        }
+    };
+    let attachments_dir = cli
+        .attachments_dir
+        .clone()
+        .or_else(|| {
+            std::env::var_os(ENV_ATTACHMENTS_DIR)
+                .map(PathBuf::from)
+                .filter(|path| !path.as_os_str().is_empty())
+        })
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_ATTACHMENTS_DIR));
 
     let mut config = Config {
         dev_mock: true,
@@ -110,21 +141,13 @@ fn main() {
             eprintln!("invalid synthetic directory size: {error}");
             std::process::exit(2);
         }
-        if cli.database.is_none() && cli.images_dir.is_some() {
-            eprintln!("--images-dir requires --database");
-            std::process::exit(2);
-        }
-        let store: Arc<dyn Store> = match cli.database.as_deref() {
-            Some(path) => match SqliteStore::connect_dev_mock(path, cli.images_dir.as_deref())
-                .await
-            {
-                Ok(store) => Arc::new(store),
-                Err(error) => {
-                    eprintln!("failed to open --database {}: {error}", path.display());
-                    std::process::exit(1);
-                }
-            },
-            None => Arc::new(MemoryStore::new()),
+        let store: Arc<dyn Store> = match open_dev_mock_store(&database_url, &attachments_dir).await
+        {
+            Ok(store) => Arc::new(store),
+            Err(error) => {
+                eprintln!("failed to open the dev-mock store: {error}");
+                std::process::exit(1);
+            }
         };
         let dev_mock = Arc::new(DevMock::with_directory_config(directory));
         let gateway = Arc::new(DevMockGateway::new(Arc::clone(&dev_mock)));
@@ -142,11 +165,12 @@ fn main() {
             address = %addr,
             directory_members = directory.members,
             directory_departments = directory.departments,
+            attachments = %attachments_dir.display(),
             "DEV MOCK running: synthetic accounts and directory only, no RTX connection"
         );
-        if cli.database.is_some() {
-            tracing::warn!("persisting synthetic state in SQLite; the file is claimed by the dev mock");
-        }
+        tracing::warn!(
+            "persisting synthetic state in PostgreSQL; the schema is claimed by the dev mock"
+        );
         tracing::warn!(
             accounts = "dev-alice, dev-bob, dev-carol",
             "sign in with the documented sentinel password; real RTX accounts and passwords are rejected"
@@ -155,4 +179,24 @@ fn main() {
             .await
             .expect("run the dev mock");
     });
+}
+
+/// Opens the dev mock's PostgreSQL store.
+///
+/// The selected schema is inspected read-only first: a fresh schema is claimed
+/// with the dev mock's ownership marker, a schema that already carries that
+/// exact marker is accepted for a restart, and every other schema is refused
+/// without a single write. Only then is the canonical migration applied.
+async fn open_dev_mock_store(
+    database_url: &str,
+    attachments_dir: &std::path::Path,
+) -> Result<PostgresStore, modern_rtx_server::store::StoreError> {
+    let mut options = sea_orm::ConnectOptions::new(database_url.to_string());
+    options.sqlx_logging(false);
+    let db = sea_orm::Database::connect(options).await.map_err(|_| {
+        modern_rtx_server::store::StoreError::Backend("could not connect to PostgreSQL".into())
+    })?;
+    postgres::claim_dev_mock_schema(&db).await?;
+    postgres::migrate(&db).await?;
+    PostgresStore::from_connection_with_attachments(db, attachments_dir).await
 }

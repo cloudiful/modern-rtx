@@ -524,9 +524,10 @@ pub fn parse_user_list_with_limits(
 ) -> Result<DirectorySnapshot, DirectoryError> {
     let (text, encoding) = decode_document(bytes, limits.max_document_bytes)?;
     let mut reader = Reader::from_str(&text);
-    reader.check_end_names(true);
-    reader.trim_text(false);
-    reader.check_comments(false);
+    reader.config_mut().check_end_names = true;
+    reader.config_mut().trim_text_start = false;
+    reader.config_mut().trim_text_end = false;
+    reader.config_mut().check_comments = false;
 
     let mut stack: Vec<Element> = Vec::new();
     let mut root: Option<(String, String)> = None;
@@ -553,9 +554,7 @@ pub fn parse_user_list_with_limits(
             Event::Decl(decl) => {
                 if let Some(declared) = decl.encoding() {
                     let declared = declared.map_err(|_| DirectoryError::UnsupportedEncoding)?;
-                    let declared = std::str::from_utf8(declared.as_ref())
-                        .map_err(|_| DirectoryError::UnsupportedEncoding)?;
-                    check_declared_encoding(declared, encoding)?;
+                    check_declared_encoding(declared.as_ref(), encoding)?;
                 }
             }
             Event::DocType(_) => return Err(DirectoryError::DtdForbidden),
@@ -591,15 +590,20 @@ pub fn parse_user_list_with_limits(
                 }
             }
             Event::Text(text) => {
-                let value = text.unescape().map_err(|_| DirectoryError::MalformedXml)?;
+                if !text.as_ref().trim().is_empty() {
+                    return Err(DirectoryError::UnexpectedElement);
+                }
+            }
+            Event::GeneralRef(reference) => {
+                let raw = crate::xml_reference::reference_raw(reference.as_ref());
+                let value =
+                    crate::xml_reference::decode(&raw).ok_or(DirectoryError::MalformedXml)?;
                 if !value.trim().is_empty() {
                     return Err(DirectoryError::UnexpectedElement);
                 }
             }
             Event::CData(data) => {
-                let value =
-                    std::str::from_utf8(data.as_ref()).map_err(|_| DirectoryError::InvalidText)?;
-                if !value.trim().is_empty() {
+                if !data.as_ref().trim().is_empty() {
                     return Err(DirectoryError::UnexpectedElement);
                 }
             }
@@ -789,7 +793,7 @@ fn handle_start(
 
     match stack.last() {
         None => {
-            if name != b"UserList" {
+            if name != "UserList" {
                 return Err(DirectoryError::UnexpectedRoot);
             }
             if root.is_some() {
@@ -803,7 +807,7 @@ fn handle_start(
             }
         }
         Some(Element::Root) => {
-            if name != b"Dept" {
+            if name != "Dept" {
                 return Err(DirectoryError::UnexpectedElement);
             }
             if departments.len() >= limits.max_departments {
@@ -826,7 +830,7 @@ fn handle_start(
             }
         }
         Some(Element::Department) => {
-            if name == b"Dept" || name == b"UserList" {
+            if name == "Dept" || name == "UserList" {
                 return Err(DirectoryError::UnexpectedElement);
             }
             let department = departments
@@ -895,8 +899,7 @@ fn read_attributes(
                 max: limits.max_attributes,
             });
         }
-        let name =
-            std::str::from_utf8(attribute.key.as_ref()).map_err(|_| DirectoryError::InvalidText)?;
+        let name = attribute.key.as_ref();
         if name.is_empty() || name.len() > 64 || name.chars().any(char::is_control) {
             return Err(DirectoryError::MalformedXml);
         }
@@ -905,10 +908,8 @@ fn read_attributes(
                 name: known_attribute_name(name),
             });
         }
-        let value = attribute
-            .unescape_value()
-            .map_err(|_| DirectoryError::MalformedXml)?
-            .into_owned();
+        let value = crate::xml_reference::decode(attribute.value.as_ref())
+            .ok_or(DirectoryError::MalformedXml)?;
         if value.encode_utf16().count() > limits.max_text_units {
             return Err(DirectoryError::TextTooLong {
                 field: "attribute",

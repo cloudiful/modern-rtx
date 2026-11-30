@@ -1,6 +1,6 @@
 # Legacy framed TCP transport
 
-`modern-rtx-legacy-transport` provides a single-owner asynchronous TCP client for complete legacy wire frames. It composes the existing strict `frame::decode` and `FrameStream` APIs; it does not interpret commands or bodies, authenticate, create a session, retry, or claim peer acceptance or delivery. No server, provider, or session code currently calls this library.
+`modern-rtx-legacy-transport` provides a single-owner asynchronous TCP client for complete legacy wire frames. It composes the existing strict `frame::decode` and `FrameStream` APIs; it does not interpret commands or bodies, authenticate, create a session, retry, or claim peer acceptance or delivery. The server calls this library; it is the only legacy TCP path.
 
 ## Explicit connection and limits
 

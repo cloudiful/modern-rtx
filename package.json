@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "packageManager": "bun@1.4.5",
   "workspaces": ["apps/desktop", "apps/desktop/tools/typegen"],
   "scripts": {
     "dev": "cd apps/desktop && bun run dev",
@@ -12,6 +13,7 @@
     "test": "cd apps/desktop && bun run test",
     "build": "cd apps/desktop && bun run build",
     "check:generated": "bun run scripts/check-generated.mjs",
+    "release:check-version": "bun run scripts/release-version.mjs",
     "test:scripts": "node --test scripts/generated-compare.test.mjs",
     "desktop:dev": "cd apps/desktop && bun run desktop:dev",
     "desktop:build": "cd apps/desktop && bun run desktop:build",

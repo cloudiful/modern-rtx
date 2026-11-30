@@ -9,8 +9,9 @@ what runs today and what is deliberately out of scope; it is not a progress log.
   React/Vite desktop-style browser client with contacts, conversations, message
   history, image/file attachments and live events.
 - Native HTTP/WebSocket server with versioned DTOs and an OpenAPI document.
-- In-memory and SQLite stores, including attachment storage and restart
-  recovery.
+- PostgreSQL store (SeaORM entities and an explicit migration), including
+  attachment storage and restart recovery. `DATABASE_URL` is required for every
+  runtime mode; there is no in-memory and no file-based fallback.
 - Native in-process delivery between activated accounts.
 - Live legacy gateway (`LiveLegacyGateway`) implementing text, image, file and
   organisation-directory sync against the configured RTX endpoint. The live path
@@ -24,7 +25,8 @@ what runs today and what is deliberately out of scope; it is not a progress log.
   - port-8010 synthetic directory fetch and `UserList` parse;
   - port-8003 image/file upload, grant, chunks, finish and fragment download.
 - Account-scoped, one-shot text and attachment fault scenarios for the mock.
-- Tauri 2 shell configuration (optional; bundled app disabled).
+- Tauri 2 shell configuration (optional; Windows NSIS client bundling is
+  configured for release packaging).
 
 ## Limitations
 
@@ -37,9 +39,10 @@ what runs today and what is deliberately out of scope; it is not a progress log.
 - The production file-server address policy is not reproduced; the mock dials
   its own ephemeral loopback listener and never accepts a caller-supplied dial
   target.
-- Live mode targets one fixed legacy endpoint and is not a general deployment or
-  connection manager. The included gateway carries no production-hardening
-  guarantee.
+- Live mode uses the RTX host and port supplied at sign-in, stored per account;
+  the client build's default UI endpoint is `10.1.0.2:8000`. It is not a general
+  deployment or connection manager. The included gateway carries no
+  production-hardening guarantee.
 - No TLS, production authentication hardening, OS notifications, packaging or
   multi-tenant deployment.
 - `accepted` is route-specific: native means the server stored the message,

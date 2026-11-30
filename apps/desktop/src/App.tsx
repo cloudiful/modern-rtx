@@ -1,4 +1,5 @@
 import { LogOut } from 'lucide-react'
+import { useEffect, useState } from 'react'
 
 import { ChatPanel } from '@/components/ChatPanel'
 import { DevMockControls } from '@/components/DevMockControls'
@@ -7,11 +8,72 @@ import { LoginPanel } from '@/components/LoginPanel'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { appCopy, chatCopy, devMockCopy } from '@/copy'
 import { effectiveEndpoint, useDevMock } from '@/hooks/useDevMock'
 import { chatService, useChatService } from '@/hooks/useChatService'
 import type { ChatSnapshot } from '@/services/chatService'
 import type { DevMockInfo } from '@/services/devMock'
+import { parseEndpoint } from '@/services/endpoint'
+
+/**
+ * The explicit server endpoint the client talks to.
+ *
+ * The endpoint is only configurable while no account is signed in: changing
+ * it supersedes a pending sign-in and clears the account state, so a stale
+ * session can never survive a switch to another server.
+ */
+function EndpointControl({ snapshot }: { snapshot: ChatSnapshot }) {
+  const [draft, setDraft] = useState(snapshot.endpoint)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    setDraft(snapshot.endpoint)
+    setError('')
+  }, [snapshot.endpoint])
+
+  function apply(): void {
+    try {
+      const parsed = parseEndpoint(draft)
+      setError('')
+      chatService.setEndpoint(parsed.http)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col items-end gap-1">
+      <div className="flex w-full min-w-0 items-center gap-2">
+        <Input
+          aria-label="Server endpoint"
+          className="h-8 w-64 min-w-0 text-xs"
+          data-testid="endpoint-input"
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') apply()
+          }}
+          placeholder="https://modern-rtx.example.com"
+          value={draft}
+        />
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          data-testid="endpoint-apply"
+          onClick={apply}
+        >
+          Apply
+        </Button>
+      </div>
+      {error && (
+        <span className="text-xs text-destructive" data-testid="endpoint-error">
+          {error}
+        </span>
+      )}
+    </div>
+  )
+}
 
 /** The three-way boot view: restoring, signed in, or the sign-in form. */
 export function AppShell({
@@ -36,7 +98,8 @@ export function AppShell({
             </Badge>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          {!snapshot.signedIn && <EndpointControl snapshot={snapshot} />}
           <ThemeToggle />
           {snapshot.signedIn && (
             <Button

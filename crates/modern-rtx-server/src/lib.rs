@@ -44,6 +44,10 @@ pub fn build_router(state: Shared) -> Router {
         router
     };
     router
+        .layer(routes::cors_layer(&state.config.allowed_origins))
+        // The origin guard is the outer layer: it refuses a foreign origin
+        // before any handler runs, so the CORS layer only ever describes the
+        // origins that survived it.
         .layer(middleware::from_fn_with_state(
             state.clone(),
             routes::origin_guard,

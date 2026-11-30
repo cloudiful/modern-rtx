@@ -99,7 +99,7 @@ describe('nativeAdapter', () => {
     ).rejects.toMatchObject({ code: 'not_found', status: 404 })
   })
 
-  it('rejects a non-loopback endpoint before any request', async () => {
+  it('rejects a remote plaintext endpoint before any request', async () => {
     const fetchImpl = vi.fn()
     const adapter = createNativeAdapter({
       fetchImpl: fetchImpl as unknown as typeof fetch,
@@ -111,11 +111,11 @@ describe('nativeAdapter', () => {
         userId: 'zhangsan',
         credentials: CREDENTIALS,
       }),
-    ).rejects.toThrow(/loopback/)
+    ).rejects.toThrow(/https/)
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 
-  it('does not bypass loopback validation for a configured-looking LAN origin', async () => {
+  it('does not bypass the transport rule for a configured-looking LAN origin', async () => {
     const fetchImpl = vi.fn()
     const adapter = createNativeAdapter({
       fetchImpl: fetchImpl as unknown as typeof fetch,
@@ -127,7 +127,7 @@ describe('nativeAdapter', () => {
         userId: 'zhangsan',
         credentials: CREDENTIALS,
       }),
-    ).rejects.toThrow(/loopback/)
+    ).rejects.toThrow(/https/)
     expect(fetchImpl).not.toHaveBeenCalled()
   })
 

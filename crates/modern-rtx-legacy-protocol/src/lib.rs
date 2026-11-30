@@ -127,6 +127,7 @@ pub mod session_key;
 pub mod tea;
 pub mod visit_info;
 
+mod xml_reference;
 mod xml_text;
 
 pub use attachment::{

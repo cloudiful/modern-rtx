@@ -8,6 +8,7 @@ import {
 } from './endpoint'
 
 const LAN = 'http://203.0.113.13:1420'
+const REMOTE = 'https://modern-rtx.example.com'
 
 function context(pageOrigin: string | null, lanOrigin: string | null): EndpointContext {
   return { pageOrigin, lanOrigin }
@@ -28,52 +29,63 @@ describe('parseEndpoint', () => {
     })
   })
 
-  it('rejects credentials, query, fragment, path and non-loopback hosts', () => {
+  it('rejects credentials, query, fragment, path and unsupported schemes', () => {
     expect(() => parseEndpoint('http://user:pass@127.0.0.1:8787')).toThrow(/credentials/)
     expect(() => parseEndpoint('http://127.0.0.1:8787?token=secret')).toThrow(/query or fragment/)
     expect(() => parseEndpoint('http://127.0.0.1:8787#x')).toThrow(/query or fragment/)
     expect(() => parseEndpoint('http://127.0.0.1:8787/path')).toThrow(/path/)
-    expect(() => parseEndpoint('http://evil.example:8787')).toThrow(/loopback/)
     expect(() => parseEndpoint('ws://127.0.0.1:8787')).toThrow(/http or https/)
     expect(() => parseEndpoint('')).toThrow(/required/)
   })
 
-  it('accepts the configured LAN origin only for the matching page and endpoint', () => {
-    const configured = context(LAN, LAN)
-    expect(parseEndpoint(LAN, configured)).toEqual({
-      http: LAN,
-      ws: 'ws://203.0.113.13:1420',
+  it('accepts a remote https origin and derives wss', () => {
+    expect(parseEndpoint(REMOTE)).toEqual({
+      http: REMOTE,
+      ws: 'wss://modern-rtx.example.com',
+    })
+    expect(parseEndpoint(`${REMOTE}/`)).toEqual({
+      http: REMOTE,
+      ws: 'wss://modern-rtx.example.com',
+    })
+    expect(parseEndpoint('https://modern-rtx.example.com:8443')).toEqual({
+      http: 'https://modern-rtx.example.com:8443',
+      ws: 'wss://modern-rtx.example.com:8443',
     })
   })
 
-  it('rejects non-loopback endpoints without an exact configured LAN match', () => {
-    // No configuration at all.
-    expect(() => parseEndpoint(LAN, context(LAN, null))).toThrow(/loopback/)
-    // A different host or port is never implied by the configured origin.
-    expect(() => parseEndpoint('http://203.0.113.14:1420', context(LAN, LAN))).toThrow(/loopback/)
-    expect(() => parseEndpoint('http://203.0.113.13:1421', context(LAN, LAN))).toThrow(/loopback/)
-    // The page itself must be served from the configured origin.
-    expect(() =>
-      parseEndpoint(LAN, context('http://127.0.0.1:1420', LAN)),
-    ).toThrow(/loopback/)
-    // A trailing slash is the same origin and is normalized away.
-    expect(parseEndpoint(`${LAN}/`, context(LAN, LAN))).toEqual({
-      http: LAN,
-      ws: 'ws://203.0.113.13:1420',
-    })
+  it('refuses a remote plaintext http origin', () => {
+    expect(() => parseEndpoint('http://modern-rtx.example.com')).toThrow(/https/)
+    expect(() => parseEndpoint(LAN)).toThrow(/https/)
   })
 
-  it('honours a valid configured origin only for its own page origin', () => {
-    expect(defaultEndpoint(context(LAN, LAN))).toBe(LAN)
-    // Configured but not the current page origin: keep loopback behaviour.
-    expect(defaultEndpoint(context('http://127.0.0.1:1420', LAN))).toBe('http://127.0.0.1:1420')
-    // Loopback page without configuration keeps the loopback page origin.
+  it('refuses an ambiguous or non-canonical spelling', () => {
+    expect(() => parseEndpoint('https://EXAMPLE.com')).toThrow(/canonical/)
+    expect(() => parseEndpoint('http://2130706433:8787')).toThrow(/canonical/)
+    expect(() => parseEndpoint('https://modern-rtx.example.com:443')).toThrow(/canonical/)
+  })
+})
+
+describe('defaultEndpoint', () => {
+  it('keeps the page origin when it is loopback or secure', () => {
+    // A loopback page rides the local proxy.
     expect(defaultEndpoint(context('http://localhost:1420', null))).toBe('http://localhost:1420')
-    // No page origin at all falls back to the fixed loopback endpoint.
-    expect(defaultEndpoint(context(null, LAN))).toBe('http://127.0.0.1:8787')
-    expect(defaultEndpoint(context('http://203.0.113.13:1420', null))).toBe(
-      'http://127.0.0.1:8787',
-    )
+    // A secure page rides its own origin.
+    expect(defaultEndpoint(context(REMOTE, null))).toBe(REMOTE)
+  })
+
+  it('falls back to the local loopback server otherwise', () => {
+    // No page origin at all.
+    expect(defaultEndpoint(context(null, null))).toBe('http://127.0.0.1:8787')
+    // A remote plaintext page cannot be the endpoint.
+    expect(defaultEndpoint(context(LAN, null))).toBe('http://127.0.0.1:8787')
+    // A configured plaintext LAN origin is not honoured either.
+    expect(defaultEndpoint(context(LAN, LAN))).toBe('http://127.0.0.1:8787')
+  })
+
+  it('honours a configured secure origin only for its own page origin', () => {
+    expect(defaultEndpoint(context(REMOTE, REMOTE))).toBe(REMOTE)
+    // Configured but not the current page origin: keep the page behaviour.
+    expect(defaultEndpoint(context('http://127.0.0.1:1420', REMOTE))).toBe('http://127.0.0.1:1420')
   })
 })
 

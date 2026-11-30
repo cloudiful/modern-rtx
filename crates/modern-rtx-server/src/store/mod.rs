@@ -2,18 +2,18 @@
 //!
 //! Every piece of server state that must survive a restart — accounts, sessions,
 //! messages, contacts and the per-account legacy RTX binding — is reached through
-//! the [`Store`] trait. [`MemoryStore`] is the volatile local backend; [`SqliteStore`]
-//! (in `src/store/sqlite.rs`, SQL in
-//! `migrations/`) is the durable one. See `doc/persistence.md`.
+//! the [`Store`] trait. [`PostgresStore`] (in `src/store/postgres/`, SeaORM
+//! entities and an explicit migration) is the one runtime backend. The volatile
+//! in-memory backend stays a test-only double. See `doc/persistence.md`.
 //!
 //! # Why the trait is asynchronous
 //!
 //! [`crate::state::AppState`] holds an `Arc<dyn Store>`, and a native
 //! `async fn` in a trait is not dyn-compatible, so the trait is written with
 //! [`async_trait`](macro@async_trait) and every backend method returns a boxed
-//! future. The SQLite backend genuinely needs it: `sqlx` is async and its pool
-//! must be awaited, never blocked on a tokio worker thread. The whole API layer
-//! (`routes.rs`, `ws.rs`, `auth.rs`) is therefore `async` down to `AppState`.
+//! future. The PostgreSQL backend genuinely needs it: its pool must be awaited,
+//! never blocked on a tokio worker thread. The whole API layer (`routes.rs`,
+//! `ws.rs`, `auth.rs`) is therefore `async` down to `AppState`.
 //!
 //! # What the store does not decide
 //!
@@ -34,16 +34,18 @@
 //! legacy server.
 
 mod attachment_files;
+mod codec;
 mod digest;
+#[cfg(test)]
 mod memory;
-pub mod schema;
-pub mod sqlite;
+pub mod postgres;
 
 pub use digest::TokenDigest;
-pub use memory::MemoryStore;
+#[cfg(test)]
+pub(crate) use memory::MemoryStore;
 #[cfg(test)]
 pub(crate) use memory::{CommitGate, CommitMethod};
-pub use sqlite::SqliteStore;
+pub use postgres::PostgresStore;
 
 use core::fmt;
 
@@ -192,10 +194,9 @@ pub enum StoreError {
     /// The backend itself failed (I/O, lock poisoning, SQLite error).
     #[error("store backend failure: {0}")]
     Backend(String),
-    /// The `--database` file is not an empty file or a database this dev mock
-    /// owns; it is left untouched instead of being treated as synthetic state.
-    #[cfg(feature = "dev-mock")]
-    #[error("refusing non-dev-mock database: {0}")]
+    /// The schema is not an empty schema or a schema this dev mock owns; it is
+    /// left untouched instead of being treated as synthetic state.
+    #[error("refusing non-dev-mock schema: {0}")]
     DevMockDatabaseOwnership(String),
     /// An image exceeds the store's byte bound and was not written.
     #[error("image of {actual} bytes exceeds the {max}-byte limit")]
@@ -790,18 +791,6 @@ fn validate_directory_text(
         return Err(StoreError::InvalidDirectorySnapshot(field));
     }
     Ok(())
-}
-
-/// Escapes a user query for a `LIKE ... ESCAPE '\'` match.
-pub(crate) fn escape_like(query: &str) -> String {
-    let mut escaped = String::with_capacity(query.len());
-    for character in query.chars() {
-        if matches!(character, '\\' | '%' | '_') {
-            escaped.push('\\');
-        }
-        escaped.push(character);
-    }
-    escaped
 }
 
 /// Validates a directory search query before it reaches a backend.

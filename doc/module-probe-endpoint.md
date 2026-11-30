@@ -20,10 +20,10 @@
 the module-probe endpoint is enabled: POST /v1/analysis/module rides the account's live session and never deletes anything
 ```
 
-启动方式（`--database` 与平时一致）：
+启动方式（`DATABASE_URL` 与平时一致）：
 
 ```bash
-MODERN_RTX_MODULE_PROBE=1 cargo run -p modern-rtx-server -- --database ./rtx.sqlite
+MODERN_RTX_MODULE_PROBE=1 cargo run -p modern-rtx-server
 ```
 
 ### 探针专用口令
