@@ -8,7 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-# Development-only mock environment: a loopback, memory-only server with fixed
+# Development-only mock environment: a loopback, PostgreSQL-backed server with fixed
 # synthetic accounts and no RTX network access. Not enabled by default.
 dev-mock = []
 
@@ -37,11 +37,15 @@ serde_json.workspace = true
 utoipa.workspace = true
 uuid.workspace = true
 time.workspace = true
-miniz_oxide = "0.8.0"
-url = "2"
+miniz_oxide = "0.9.1"
+url = "2.5.9"
 thiserror.workspace = true
 async-trait.workspace = true
-sqlx.workspace = true
 clap.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+tower-http.workspace = true
+sha2.workspace = true
+base64.workspace = true
+sea-orm = { version = "=2.0.4", default-features = false, features = ["macros", "with-time", "with-uuid", "sqlx-postgres", "runtime-tokio-rustls"] }
+sea-orm-migration = { version = "=2.0.4", default-features = false, features = ["sqlx-postgres", "runtime-tokio-rustls"] }

@@ -2,10 +2,8 @@
 //!
 //! Accounts, sessions, messages and contacts live behind [`crate::store::Store`];
 //! this module keeps only the configuration, the event broadcast and the route
-//! and capacity policy. [`AppState::new`] selects the in-memory backend and the
-//! mock gateway, [`AppState::from_sqlite`] selects the durable backend and
-//! [`AppState::from_memory_with_live_gateway`] selects the in-memory backend
-//! with a real legacy gateway.
+//! and capacity policy. [`AppState::from_postgres`] selects the durable
+//! PostgreSQL backend and the live legacy gateway.
 //!
 //! The only sign-in is a real RTX account and password
 //! ([`AppState::create_rtx_session`]); there is no synthetic account directory.
@@ -13,10 +11,12 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use modern_rtx_legacy_protocol::credential::{
     CredentialDigests, MAX_CREDENTIAL_WIDE_COUNT, NarrowedPassword, derive_credential_digests,
 };
@@ -41,10 +41,12 @@ use crate::gateway::{
     ModuleProbeError, ReceiveGate, SessionGate, SimulatedGateway, validate_recipient_name,
 };
 use crate::provider::Account;
+#[cfg(test)]
+use crate::store::MemoryStore;
 use crate::store::{
     AccountLogout, DirectoryFailureCode, DirectoryStatusRecord, DirectorySyncState, LegacyBinding,
-    LegacyConfig, MAX_DIRECTORY_ENTRY_PAGE, MAX_RECENT_CONVERSATIONS, MemoryStore, NewMessage,
-    NewMessageAttachment, NewMessageFile, NewMessageImage, SqliteStore, Store, StoreError,
+    LegacyConfig, MAX_DIRECTORY_ENTRY_PAGE, MAX_RECENT_CONVERSATIONS, NewMessage,
+    NewMessageAttachment, NewMessageFile, NewMessageImage, PostgresStore, Store, StoreError,
     TokenDigest,
 };
 use modern_rtx_legacy_protocol::{AttachmentKind, MAX_FILE_BYTES};
@@ -156,50 +158,14 @@ fn decode_outbound_file(file: &SendMessageFile) -> Result<OutboundAttachmentData
     })
 }
 
-/// Standard base64 decoder that rejects whitespace, URL alphabet and bad
-/// padding. The server never accepts unchecked bytes.
+/// Decodes strict canonical standard base64.
+///
+/// The standard alphabet with canonical padding is required, and the encoding
+/// must be canonical, so trailing bits, embedded padding, whitespace and the
+/// URL-safe alphabet are all rejected. The server never accepts unchecked
+/// bytes.
 fn base64_decode_strict(input: &str) -> Option<Vec<u8>> {
-    let bytes = input.as_bytes();
-    if !bytes.len().is_multiple_of(4) {
-        return None;
-    }
-    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-    for chunk in bytes.as_chunks::<4>().0 {
-        let mut values = [0_u8; 4];
-        let mut padding = 0_usize;
-        for (index, byte) in chunk.iter().copied().enumerate() {
-            if padding > 0 {
-                if byte != b'=' {
-                    return None;
-                }
-                padding += 1;
-                continue;
-            }
-            values[index] = match byte {
-                b'A'..=b'Z' => byte - b'A',
-                b'a'..=b'z' => byte - b'a' + 26,
-                b'0'..=b'9' => byte - b'0' + 52,
-                b'+' => 62,
-                b'/' => 63,
-                b'=' if index >= 2 => {
-                    padding = 1;
-                    0
-                }
-                _ => return None,
-            };
-        }
-        if padding > 2 {
-            return None;
-        }
-        out.push((values[0] << 2) | (values[1] >> 4));
-        if padding < 2 {
-            out.push((values[1] << 4) | (values[2] >> 2));
-        }
-        if padding < 1 {
-            out.push((values[2] << 6) | values[3]);
-        }
-    }
-    Some(out)
+    STANDARD.decode(input).ok()
 }
 
 /// The store-side form of one decoded outbound attachment.
@@ -2830,14 +2796,41 @@ impl Drop for SendLockGuard<'_> {
     }
 }
 
+/// Opens the durable PostgreSQL backend and applies the canonical migration.
+///
+/// The connection URL is passed to the driver as given and is never logged,
+/// printed or stored in the state.
+async fn open_postgres_store(
+    database_url: &str,
+    attachments_dir: impl AsRef<Path>,
+) -> Result<PostgresStore, StoreError> {
+    let mut options = sea_orm::ConnectOptions::new(database_url.to_string());
+    // The driver's own statement logging is off: it would print the
+    // connection's parameters, and the state never logs the URL either.
+    options.sqlx_logging(false);
+    let db = sea_orm::Database::connect(options)
+        .await
+        .map_err(|_| StoreError::Backend("could not connect to PostgreSQL".into()))?;
+    // The ordinary runtime refuses the dev mock's synthetic schema before it
+    // writes anything: the schema is inspected, never modified.
+    crate::store::postgres::ensure_not_dev_mock(&db).await?;
+    crate::store::postgres::migrate(&db).await?;
+    PostgresStore::from_connection_with_attachments(db, attachments_dir.as_ref()).await
+}
+
 impl AppState {
     /// Build state with the mock gateway and the in-memory backend.
+    ///
+    /// The in-memory backend is a test-only double: it is compiled only for
+    /// the crate's own tests, never into a release binary.
+    #[cfg(test)]
     pub fn new(config: Config) -> Self {
         Self::with_components(config, Arc::new(SimulatedGateway))
     }
 
     /// Build state with an injected gateway over the in-memory backend
     /// (tests only).
+    #[cfg(test)]
     pub fn with_components(config: Config, gateway: Arc<dyn LegacyGateway>) -> Self {
         Self::with_store_and_components(config, Arc::new(MemoryStore::new()), gateway)
     }
@@ -2849,81 +2842,41 @@ impl AppState {
         Self::with_store_and_components(config, store, Arc::new(SimulatedGateway))
     }
 
-    /// Open the durable SQLite backend at `path` and build state over it.
+    /// Open the durable PostgreSQL backend and build state over it.
     ///
     /// The gateway is the live legacy gateway over the same store: an account
     /// with a persisted legacy binding gets a real LOGIN session, while an
     /// unbound account reports `unavailable` instead of simulating.
     ///
+    /// `database_url` is a PostgreSQL connection URL. It is never logged, and
+    /// it is not part of the state: the state only holds the opened pool.
+    ///
     /// # Errors
     ///
-    /// Whatever [`SqliteStore::connect`] reports: an unopenable file, a failed
-    /// PRAGMA or a failed migration.
-    pub async fn from_sqlite(config: Config, path: impl AsRef<Path>) -> Result<Self, StoreError> {
-        Self::from_sqlite_with_gateway_limits(config, path, LiveGatewayLimits::default()).await
-    }
-
-    /// [`AppState::from_sqlite`] with explicit live-gateway budgets (tests).
-    pub async fn from_sqlite_with_gateway_limits(
+    /// [`StoreError::Backend`] for an unreachable database, a failed migration
+    /// or an unusable attachment directory.
+    pub async fn from_postgres(
         config: Config,
-        path: impl AsRef<Path>,
-        limits: LiveGatewayLimits,
+        database_url: &str,
+        attachments_dir: impl AsRef<Path>,
     ) -> Result<Self, StoreError> {
-        Self::from_sqlite_with_images_and_gateway_limits(config, path, None::<PathBuf>, limits)
-            .await
-    }
-
-    /// [`AppState::from_sqlite`] with an explicit images directory.
-    ///
-    /// `None` keeps the default `images` directory beside the database file.
-    pub async fn from_sqlite_with_image_dir(
-        config: Config,
-        path: impl AsRef<Path>,
-        images_dir: Option<impl AsRef<Path>>,
-    ) -> Result<Self, StoreError> {
-        Self::from_sqlite_with_images_and_gateway_limits(
+        Self::from_postgres_with_gateway_limits(
             config,
-            path,
-            images_dir,
+            database_url,
+            attachments_dir,
             LiveGatewayLimits::default(),
         )
         .await
     }
 
-    /// [`AppState::from_sqlite_with_image_dir`] with explicit gateway budgets.
-    pub async fn from_sqlite_with_images_and_gateway_limits(
+    /// [`AppState::from_postgres`] with explicit live-gateway budgets.
+    pub async fn from_postgres_with_gateway_limits(
         config: Config,
-        path: impl AsRef<Path>,
-        images_dir: Option<impl AsRef<Path>>,
+        database_url: &str,
+        attachments_dir: impl AsRef<Path>,
         limits: LiveGatewayLimits,
     ) -> Result<Self, StoreError> {
-        let store = match images_dir {
-            Some(images_dir) => Arc::new(SqliteStore::connect_with_images(path, images_dir).await?),
-            None => Arc::new(SqliteStore::connect(path).await?),
-        };
-        let gateway = Arc::new(LiveLegacyGateway::with_limits(store.clone(), limits));
-        Ok(Self::with_store_and_components(config, store, gateway))
-    }
-
-    /// Build state over the in-memory backend with a **real** live legacy
-    /// gateway.
-    ///
-    /// The in-memory backend implements the whole store contract, so it holds a
-    /// legacy binding and a live legacy session exactly like the durable
-    /// backend does; only the durability differs: everything is lost when the
-    /// process exits. This is what running without `--database` uses, so a
-    /// credential sign-in can reach a real RTX server in that configuration too.
-    pub async fn from_memory_with_live_gateway(config: Config) -> Result<Self, StoreError> {
-        Self::from_memory_with_live_gateway_limits(config, LiveGatewayLimits::default()).await
-    }
-
-    /// [`AppState::from_memory_with_live_gateway`] with explicit live-gateway
-    /// budgets (tests).
-    pub async fn from_memory_with_live_gateway_limits(
-        config: Config,
-        limits: LiveGatewayLimits,
-    ) -> Result<Self, StoreError> {
-        let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
+        let store = Arc::new(open_postgres_store(database_url, attachments_dir).await?);
         let gateway = Arc::new(LiveLegacyGateway::with_limits(store.clone(), limits));
         Ok(Self::with_store_and_components(config, store, gateway))
     }
@@ -4788,9 +4741,8 @@ impl From<StoreError> for ApiError {
                 tracing::error!(reason, "an invalid directory snapshot reached the store");
                 ApiError::Internal
             }
-            #[cfg(feature = "dev-mock")]
             StoreError::DevMockDatabaseOwnership(_) => {
-                tracing::error!(error = %error, "refused a database that the dev mock does not own");
+                tracing::error!(error = %error, "refused a schema that the dev mock does not own");
                 ApiError::Internal
             }
         }
@@ -4980,29 +4932,7 @@ mod tests {
     }
 
     fn encode_base64(bytes: &[u8]) -> String {
-        const ALPHABET: &[u8; 64] =
-            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::new();
-        for chunk in bytes.chunks(3) {
-            let b = [
-                chunk[0],
-                chunk.get(1).copied().unwrap_or(0),
-                chunk.get(2).copied().unwrap_or(0),
-            ];
-            out.push(ALPHABET[(b[0] >> 2) as usize] as char);
-            out.push(ALPHABET[(((b[0] & 0x03) << 4) | (b[1] >> 4)) as usize] as char);
-            out.push(if chunk.len() > 1 {
-                ALPHABET[(((b[1] & 0x0f) << 2) | (b[2] >> 6)) as usize] as char
-            } else {
-                '='
-            });
-            out.push(if chunk.len() > 2 {
-                ALPHABET[(b[2] & 0x3f) as usize] as char
-            } else {
-                '='
-            });
-        }
-        out
+        STANDARD.encode(bytes)
     }
 
     /// A gateway that counts dispatches and can be held inside one.

@@ -14,12 +14,15 @@ not a production authentication system and not an interoperability claim.
   There is no synthetic directory, no refresh token and no provider selector.
 - The account realm is always `rtx`. A successful LOGIN issues both the web
   session and the live legacy session that proved the password.
-- The server binds IPv4 loopback only and refuses a non-loopback `--bind`.
-- State lives in memory by default and in SQLite with `--database`: sessions
-  (default twelve hours, maximum 64), messages (maximum 1000 globally), contacts
-  and the set of accounts activated (enrolled) in the native system. Capacity is
-  rejected, not silently evicted. A restart without a database clears sessions,
-  messages and enrollment.
+- The server binds IPv4 loopback by default. An explicit non-loopback `--bind`
+  is accepted as an operator decision; the server itself has no TLS, so a TLS
+  terminator belongs in front of it.
+- State lives in PostgreSQL; `DATABASE_URL` is required for every runtime mode.
+  There is no in-memory mode, no file-based mode and no `--database` switch.
+  Sessions (default twelve hours, maximum 64), messages (maximum 1000 globally),
+  contacts, the set of accounts activated (enrolled) in the native system and
+  directory snapshots survive restart. Capacity is rejected, not silently
+  evicted.
 - Token and message bodies are never logged.
 - Messages are namespaced `native`; legacy conversations are never merged.
 
@@ -118,8 +121,13 @@ to both participants through `GET /v1/messages/{message_id}/image`.
 - The stored `message_id`/`created_at` are server-assigned before the accepted
   response. `accepted` means accepted by the server; it is **not** delivery,
   read or session-ready proof. An accepted message with an image stores the row
-  and the image bytes in one write, so a failure stores neither and the retry is
-  a fresh insert rather than a permanently image-less row.
+  and the image bytes in one write. A failure **before** the commit was
+  submitted stores neither, and the retry is a fresh insert rather than a
+  permanently image-less row. A failure **after** the commit was submitted has
+  an unknown outcome, because the server may have committed it: the row, the
+  idempotency key and the bytes may all exist, and the bytes are kept rather
+  than deleted. Such a request is reconciled by retrying with the **same**
+  `client_message_id`, which returns the stored row when the key exists.
 - For a legacy route that row is written **before** the gateway dispatch, with
   `gateway_outcome: "pending"`, and the observed result is recorded afterwards.
   If the process ends in the dispatch window, or the result cannot be stored,
@@ -303,9 +311,17 @@ origin.
 allowlist for both surfaces. Only a serialized `http`/`https` origin is accepted
 (no path, query, fragment, userinfo, wildcard or the opaque `null` origin);
 invalid values are refused before the server listens, and a configured origin
-matches itself exactly. The flag never changes the bind, which stays loopback,
-and the extra origin is intended for an explicit LAN setup behind the client's
-same-origin proxy.
+matches itself exactly. The allowlist is the single source for both the HTTP
+CORS layer and the WebSocket origin check.
+
+A trusted browser origin receives the CORS response headers
+(`Access-Control-Allow-Origin` with the exact origin, the allowed methods
+`GET`, `POST`, `PATCH`, `DELETE` and the allowed headers `Authorization` and
+`Content-Type`); a preflight for those methods and headers is answered the same
+way. The origin list is never a wildcard and credentialed CORS is not enabled,
+because the client authenticates with a bearer token rather than a cookie. An
+origin that is not on the allowlist is refused with `forbidden_origin` — the
+CORS layer never widens the allowlist.
 
 ## Errors
 
@@ -323,6 +339,14 @@ server. The wire code is kept even though no provider is selectable any more.
 - The client has one transport: the server API. It creates a session with
   `POST /v1/sessions`, sending the RTX account name, server address and
   password. There is no provider selector and no second identity path.
+- The endpoint is one canonical origin. A loopback endpoint may use `http` or
+  `https`; a remote endpoint must use `https`, because the session token would
+  otherwise travel in plaintext. Credentials, a query, a fragment, a path and
+  any non-canonical spelling are refused. The endpoint is configurable while no
+  account is signed in; changing it supersedes a pending sign-in and clears the
+  account state, so a session never survives a switch to another server. The
+  event stream follows the endpoint's transport (`ws` for loopback `http`,
+  `wss` for `https`).
 - On a `contacts_changed` frame the client refetches `GET /v1/contacts` and
   replaces only the contact list; the selected conversation and its history are
   left untouched.
@@ -357,13 +381,15 @@ server. The wire code is kept even though no provider is selectable any more.
 
 ```bash
 cargo run -p modern-rtx-server
-cargo run -p modern-rtx-server -- --allow-origin http://203.0.113.13:1420
+cargo run -p modern-rtx-server -- --bind 0.0.0.0:8787 --allow-origin https://modern-rtx.example.com
 cargo run -p modern-rtx-server -- --export-openapi protocol/native-openapi.json
 ```
 
-`--bind` defaults to `127.0.0.1:8787` and must resolve to a loopback address.
-`--allow-origin` is the only way to admit a non-default browser origin, and it
-still refuses any non-loopback bind.
+`--bind` defaults to `127.0.0.1:8787`. A non-loopback address is accepted as
+an explicit operator decision and the listener is exposed on that interface
+without TLS, so a TLS terminator belongs in front of it. `--allow-origin` is
+the only way to admit a non-default browser origin, and the origins it admits
+are the only ones the CORS layer and the WebSocket origin check accept.
 
 ## Source of truth
 

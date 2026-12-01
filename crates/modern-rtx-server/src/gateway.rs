@@ -9261,6 +9261,9 @@ impl LegacyGateway for LiveLegacyGateway {
 mod tests {
     use super::*;
 
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+
     /// A sink that only records how often an image was re-announced.
     #[derive(Default)]
     struct RecordingSink {
@@ -10850,30 +10853,7 @@ FSP=\"4242\" FSDomain=\"192.0.2.1\"/></Obj>\r\n\
     }
 
     fn base64(bytes: &[u8]) -> String {
-        const ALPHABET: &[u8; 64] =
-            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::new();
-        for chunk in bytes.chunks(3) {
-            let first = chunk[0];
-            let second = chunk.get(1).copied();
-            let third = chunk.get(2).copied();
-            out.push(ALPHABET[usize::from(first >> 2)] as char);
-            out.push(
-                ALPHABET[usize::from(((first & 0x03) << 4) | (second.unwrap_or(0) >> 4))] as char,
-            );
-            out.push(match second {
-                Some(second) => {
-                    ALPHABET[usize::from(((second & 0x0f) << 2) | (third.unwrap_or(0) >> 6))]
-                        as char
-                }
-                None => '=',
-            });
-            out.push(match third {
-                Some(third) => ALPHABET[usize::from(third & 0x3f)] as char,
-                None => '=',
-            });
-        }
-        out
+        STANDARD.encode(bytes)
     }
 
     fn offline_index_document(len: u64) -> Vec<u8> {

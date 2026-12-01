@@ -2,10 +2,10 @@
 
 Offline description of the 13-byte legacy packet header and its strict Rust
 codec in `crates/modern-rtx-legacy-protocol`. The frame module itself has no
-external dependencies. This crate is not connected to the server, the web
-client or any transport. Protected-body construction, the `0x0400` prelogin
-composition and the `0x0412` selector-1 LOGIN composition are separate
-boundaries described in [legacy protection](./legacy-protection.md),
+external dependencies. This crate is linked into the server and the legacy
+transport, but not into the web client. Protected-body construction, the
+`0x0400` prelogin composition and the `0x0412` selector-1 LOGIN composition are
+separate boundaries described in [legacy protection](./legacy-protection.md),
 [legacy prelogin](./legacy-prelogin.md) and
 [legacy login selector 1](./legacy-login-selector1.md). The offline status-0
 response parser and independent selector-1 input boundary are described in

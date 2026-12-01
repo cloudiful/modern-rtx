@@ -45,6 +45,11 @@
 use core::fmt;
 use std::net::Ipv4Addr;
 
+use base64::Engine;
+use base64::alphabet;
+use base64::engine::DecodePaddingMode;
+use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
+
 use crate::attachment::AttachmentKind;
 use crate::frame::{FrameHeader, decode};
 use crate::message_c00::{MAX_C00_U8_CODE_UNITS, MAX_C00_U16_CODE_UNITS};
@@ -1457,52 +1462,37 @@ fn parse_long(units: &[u16]) -> Option<i64> {
     Some(if negative { -value } else { value })
 }
 
-fn base64_value(unit: u16) -> Option<u32> {
-    match unit {
-        0x0041..=0x005a => Some(u32::from(unit - 0x0041)),
-        0x0061..=0x007a => Some(u32::from(unit - 0x0061) + 26),
-        0x0030..=0x0039 => Some(u32::from(unit - 0x0030) + 52),
-        0x002b => Some(62),
-        0x002f => Some(63),
-        _ => None,
-    }
-}
+/// The inbound base64 engine.
+///
+/// The native padding of `im_message_id` is not established, so the decoder
+/// accepts a value with or without `=` padding. The unused bits of the last
+/// symbol are still refused, so a value that is not canonical for its own
+/// length stays invalid.
+const INBOUND_BASE64: GeneralPurpose = GeneralPurpose::new(
+    &alphabet::STANDARD,
+    GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
+);
 
+/// Decodes one base64 value held as UTF-16 code units.
+///
+/// The value is ASCII in the standard alphabet. Padding is optional, but a
+/// padded value must have a total length that is a multiple of four, and the
+/// unused bits of the last symbol must be zero.
 fn decode_base64(units: &[u16]) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut accumulator = 0_u32;
-    let mut bits = 0_u32;
-    let mut padding = 0_usize;
+    let mut bytes = Vec::with_capacity(units.len());
+    let mut padded = false;
     for &unit in units {
-        if unit == 0x003d {
-            padding += 1;
-            if padding > 2 {
-                return None;
-            }
-            continue;
-        }
-        if padding > 0 {
+        if unit > 0x007f {
             return None;
         }
-        let value = base64_value(unit)?;
-        accumulator = (accumulator << 6) | value;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push(((accumulator >> bits) & 0xff) as u8);
-            accumulator &= (1_u32 << bits) - 1;
-        }
+        let byte = unit as u8;
+        padded |= byte == b'=';
+        bytes.push(byte);
     }
-    if padding > 0 && !units.len().is_multiple_of(4) {
+    if padded && !units.len().is_multiple_of(4) {
         return None;
     }
-    if bits >= 6 {
-        return None;
-    }
-    if accumulator != 0 {
-        return None;
-    }
-    Some(out)
+    INBOUND_BASE64.decode(&bytes).ok()
 }
 
 fn take_item(
@@ -1700,5 +1690,75 @@ mod tests {
             "  </Content>  </RTXMsg>"
         ));
         assert!(parse_inner_message(&document).is_err());
+    }
+
+    /// The twenty-byte `im_message_id` buffer: a four-byte little-endian
+    /// length prefix of `16` followed by the sixteen id bytes.
+    fn message_id_bytes() -> Vec<u8> {
+        let mut raw = Vec::new();
+        raw.extend_from_slice(&16_u32.to_le_bytes());
+        raw.extend_from_slice(&[0x11_u8; 16]);
+        raw
+    }
+
+    /// The same buffer in the standard alphabet, with and without padding.
+    ///
+    /// The padded form is the recorded golden vector: the four-byte
+    /// little-endian length prefix `16` followed by sixteen `0x11` bytes.
+    fn message_id_texts() -> (String, String) {
+        let padded = "EAAAABERERERERERERERERERERE=".to_string();
+        let unpadded = padded.trim_end_matches('=').to_string();
+        (padded, unpadded)
+    }
+
+    #[test]
+    fn a_padded_message_id_decodes() {
+        let (padded, _) = message_id_texts();
+        assert_eq!(decode_base64(&units(&padded)), Some(message_id_bytes()));
+    }
+
+    #[test]
+    fn an_unpadded_message_id_decodes() {
+        let (_, unpadded) = message_id_texts();
+        assert_eq!(decode_base64(&units(&unpadded)), Some(message_id_bytes()));
+    }
+
+    #[test]
+    fn a_partial_padding_is_refused() {
+        // Padding is optional, but a padded value must be a multiple of four.
+        assert_eq!(decode_base64(&units("AA=")), None);
+        assert_eq!(decode_base64(&units("AAAA=")), None);
+        // A canonical padded value of the same length is still accepted.
+        assert_eq!(decode_base64(&units("AA==")), Some(vec![0x00]));
+        assert_eq!(decode_base64(&units("AAA=")), Some(vec![0x00, 0x00]));
+    }
+
+    #[test]
+    fn a_non_ascii_value_is_refused() {
+        assert_eq!(decode_base64(&[0x00e9]), None);
+        let mut mixed = units("AA");
+        mixed.push(0x0100);
+        assert_eq!(decode_base64(&mixed), None);
+        // A space is ASCII but is not in the standard alphabet.
+        assert_eq!(decode_base64(&units("AA A")), None);
+    }
+
+    #[test]
+    fn non_zero_trailing_bits_are_refused() {
+        // The unused bits of the last symbol must be zero.
+        assert_eq!(decode_base64(&units("AB")), None);
+        assert_eq!(decode_base64(&units("AAB")), None);
+        // The same values with the unused bits cleared decode.
+        assert_eq!(decode_base64(&units("AA")), Some(vec![0x00]));
+        assert_eq!(decode_base64(&units("AAA")), Some(vec![0x00, 0x00]));
+    }
+
+    #[test]
+    fn a_value_of_a_length_the_base64_shape_forbids_is_refused() {
+        // One leftover symbol, and padding in the middle, are both invalid.
+        assert_eq!(decode_base64(&units("A")), None);
+        assert_eq!(decode_base64(&units("AAAAA")), None);
+        assert_eq!(decode_base64(&units("AA==AAAA")), None);
+        assert_eq!(decode_base64(&units("=A")), None);
     }
 }

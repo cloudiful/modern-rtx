@@ -355,9 +355,10 @@ fn parse_visit_info_text(
     limits: &VisitInfoLimits,
 ) -> Result<VisitInfo, VisitInfoError> {
     let mut reader = Reader::from_str(text);
-    reader.check_end_names(true);
-    reader.trim_text(false);
-    reader.check_comments(false);
+    reader.config_mut().check_end_names = true;
+    reader.config_mut().trim_text_start = false;
+    reader.config_mut().trim_text_end = false;
+    reader.config_mut().check_comments = false;
 
     let mut values: [Option<String>; 12] = Default::default();
     let mut items = 0_usize;
@@ -427,13 +428,15 @@ fn parse_visit_info_text(
                 _ => return Err(VisitInfoError::Malformed),
             },
             Ok(Event::Text(text)) => {
-                let value = text.unescape().map_err(|_| VisitInfoError::Malformed)?;
+                append_text(&mut current, text.as_ref(), depth, limits)?;
+            }
+            Ok(Event::GeneralRef(reference)) => {
+                let raw = crate::xml_reference::reference_raw(reference.as_ref());
+                let value = crate::xml_reference::decode(&raw).ok_or(VisitInfoError::Malformed)?;
                 append_text(&mut current, &value, depth, limits)?;
             }
             Ok(Event::CData(data)) => {
-                let value =
-                    std::str::from_utf8(data.as_ref()).map_err(|_| VisitInfoError::Encoding)?;
-                append_text(&mut current, value, depth, limits)?;
+                append_text(&mut current, data.as_ref(), depth, limits)?;
             }
         }
     }
@@ -493,7 +496,7 @@ fn parse_visit_info_text(
 
 /// Accepts the root element only: exact name, no attributes.
 fn open_root(start: &BytesStart<'_>) -> Result<(), VisitInfoError> {
-    if start.name().as_ref() != ROOT_ELEMENT.as_bytes() {
+    if start.name().as_ref() != ROOT_ELEMENT {
         return Err(VisitInfoError::UnexpectedRoot);
     }
     if start.attributes().next().is_some() {
@@ -509,7 +512,7 @@ fn open_root(start: &BytesStart<'_>) -> Result<(), VisitInfoError> {
 /// The returned field index is `None` for a key this parser does not read, so
 /// an added item stays forward-compatible instead of failing the reply.
 fn open_item(start: &BytesStart<'_>) -> Result<Option<usize>, VisitInfoError> {
-    if start.name().as_ref() != ITEM_ELEMENT.as_bytes() {
+    if start.name().as_ref() != ITEM_ELEMENT {
         return Err(VisitInfoError::UnexpectedElement);
     }
     let mut key: Option<String> = None;
@@ -517,13 +520,11 @@ fn open_item(start: &BytesStart<'_>) -> Result<Option<usize>, VisitInfoError> {
     for attribute in start.attributes() {
         let attribute = attribute.map_err(|_| VisitInfoError::Malformed)?;
         let name = attribute.key.as_ref();
-        let value = attribute
-            .unescape_value()
-            .map_err(|_| VisitInfoError::Malformed)?
-            .into_owned();
+        let value = crate::xml_reference::decode(attribute.value.as_ref())
+            .ok_or(VisitInfoError::Malformed)?;
         match name {
-            b"Key" if key.is_none() => key = Some(value),
-            b"Type" if kind.is_none() => kind = Some(value),
+            "Key" if key.is_none() => key = Some(value),
+            "Type" if kind.is_none() => kind = Some(value),
             _ => return Err(VisitInfoError::Malformed),
         }
     }

@@ -102,10 +102,10 @@ Client behaviour:
   `rtx`-sourced peers are read-only and the server answers `409` for edits or
   deletes.
 
-Both backends (in-memory and `--database`) use the real live gateway, so
-password login works in both; only persistence differs. After a successful
-login the client's `session_connected` may still be `false`, because the
-connection is established asynchronously.
+The server uses the real live gateway over the PostgreSQL store, so password
+login reaches a real RTX server. After a successful login the client's
+`session_connected` may still be `false`, because the connection is established
+asynchronously.
 
 ## 3. Account-level logout
 
@@ -343,7 +343,14 @@ no chat frame is written (`not_applicable`).
 
 Same-key requests are serialized: existence check, dispatch and row write share
 one critical section, so concurrent retries hit the wire once. The message row
-and attachment bytes commit in one write; a failed store leaves neither behind.
+and attachment bytes commit in one write: a failure before the commit was
+submitted leaves neither behind, but an error after the commit was submitted
+leaves the outcome unknown, because the driver cannot tell a rolled-back
+transaction from a committed one whose reply was lost. Such a request may
+already have stored its row and its key, and its bytes are kept rather than
+deleted. Reconcile it by retrying with the **same** key: an existing key
+returns the stored row instead of writing a second one, and a new key is not a
+way to force a fresh insert.
 The same key with a different attachment (or text/attachment swapped) is
 `409 conflict`. Legacy rows are written before dispatch with result `pending`,
 so a crash between acceptance and result persistence keeps the idempotency

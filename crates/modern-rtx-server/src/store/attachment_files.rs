@@ -135,6 +135,19 @@ impl AttachmentDir {
         ))
     }
 
+    /// Removes the file of `key`, if it is still there.
+    ///
+    /// The key is re-validated, so a corrupted row can never name a path
+    /// outside the directory. A missing file is not an error: the row that
+    /// referenced it is already gone, and the goal is only to leave no orphan
+    /// behind.
+    pub(crate) async fn remove(&self, key: &str) {
+        let Ok(path) = self.path_for(key) else {
+            return;
+        };
+        let _ = tokio::fs::remove_file(path).await;
+    }
+
     /// Reads the file for `key`, verifying it is a regular file of the recorded
     /// length.
     pub(crate) async fn read(&self, key: &str, expected_len: u64) -> Result<Vec<u8>, StoreError> {

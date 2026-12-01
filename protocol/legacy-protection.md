@@ -2,10 +2,10 @@
 
 Offline description of the 16-round TEA primitive, the padded two-feedback
 envelope and the level-1/level-2 protected-body layouts implemented in
-`crates/modern-rtx-legacy-protocol`. The crate is not wired to the server, the
-web client, a real identity provider or any transport. The `0x0400` prelogin
-builder and the `0x0412` selector-1 LOGIN builder compose this level-1 wrapper;
-see [legacy prelogin](./legacy-prelogin.md) and
+`crates/modern-rtx-legacy-protocol`. The crate is linked into the server and the
+legacy transport, but not wired to the web client or a real identity provider.
+The `0x0400` prelogin builder and the `0x0412` selector-1 LOGIN builder compose
+this level-1 wrapper; see [legacy prelogin](./legacy-prelogin.md) and
 [legacy login selector 1](./legacy-login-selector1.md). The strict encrypted
 `0x0400` receive composition is in
 [legacy prelogin receive](./legacy-prelogin-receive.md); the strict

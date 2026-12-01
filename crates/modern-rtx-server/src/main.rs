@@ -13,33 +13,37 @@ use modern_rtx_server::gateway::{
 };
 use modern_rtx_server::openapi::write_openapi;
 use modern_rtx_server::state::{AppState, Config, DEFAULT_BIND, parse_allowed_origin};
+
+/// Environment variable that names the PostgreSQL database to use.
+const ENV_DATABASE_URL: &str = "DATABASE_URL";
+/// Environment variable that names the attachment root when the flag is absent.
+const ENV_ATTACHMENTS_DIR: &str = "MODERN_RTX_ATTACHMENTS_DIR";
+/// Default attachment root, relative to the working directory.
+const DEFAULT_ATTACHMENTS_DIR: &str = "data/attachments";
+
 #[derive(Debug, Parser)]
 #[command(
     name = "modern-rtx-server",
     version,
-    about = "Central native server for modern-rtx (loopback bind; explicit --allow-origin opt-in)"
+    about = "Central native server for modern-rtx (loopback by default; explicit --bind and --allow-origin opt-in)"
 )]
 struct Cli {
     /// Write the generated OpenAPI document to PATH and exit.
     #[arg(long, value_name = "PATH")]
     export_openapi: Option<PathBuf>,
-    /// Loopback bind address.
+    /// Listen address. The default is loopback; an explicit non-loopback
+    /// address is accepted and exposes the listener on that interface.
     #[arg(long, default_value = DEFAULT_BIND)]
     bind: String,
-    /// Persist accounts, sessions, messages and contacts in this SQLite file.
-    /// Without it the server keeps everything in memory, including the
-    /// RTX binding, and loses it on restart.
+    /// Directory for accepted image and file bytes. Defaults to
+    /// `MODERN_RTX_ATTACHMENTS_DIR`, or `data/attachments` when that variable is
+    /// unset. The database and this directory belong to the same backup set.
     #[arg(long, value_name = "PATH")]
-    database: Option<PathBuf>,
-    /// Directory for accepted image bytes. Defaults to `images` beside the
-    /// database file. The database and this directory belong to the same
-    /// backup set.
-    #[arg(long, value_name = "PATH")]
-    images_dir: Option<PathBuf>,
+    attachments_dir: Option<PathBuf>,
     /// Additional exact browser origin allowed on the HTTP and WebSocket
-    /// surfaces, repeatable (for example `http://203.0.113.13:1420`). The bind
-    /// stays loopback; intended for an explicit LAN setup behind the client's
-    /// same-origin proxy.
+    /// surfaces, repeatable (for example `https://modern-rtx.example.com`).
+    /// The origins are compared exactly and are the only ones that may call
+    /// this server from a browser.
     #[arg(long = "allow-origin", value_name = "ORIGIN")]
     allow_origin: Vec<String>,
 }
@@ -47,6 +51,9 @@ struct Cli {
 fn main() {
     let cli = Cli::parse();
 
+    // The OpenAPI export is a pure document task: it must work without a
+    // database, without an attachment root and without any network access, so
+    // it exits before the environment is read.
     if let Some(path) = cli.export_openapi.as_deref() {
         match write_openapi(path) {
             Ok(()) => {
@@ -67,10 +74,31 @@ fn main() {
             std::process::exit(2);
         }
     };
-    if !addr.ip().is_loopback() {
-        eprintln!("refusing non-loopback bind {addr}; the server is loopback-only");
-        std::process::exit(2);
-    }
+    // The default listener stays on loopback. A non-loopback address is an
+    // explicit operator decision, so it is accepted rather than refused.
+    let exposed = !addr.ip().is_loopback();
+
+    // The database is required for every runtime mode: there is no in-memory
+    // fallback and no file-based fallback. The URL itself is never logged.
+    let database_url = match std::env::var(ENV_DATABASE_URL) {
+        Ok(url) if !url.trim().is_empty() => url,
+        _ => {
+            eprintln!(
+                "{ENV_DATABASE_URL} is required: set it to a PostgreSQL connection URL \
+                 (for example postgres://user:password@host:5432/modern_rtx)"
+            );
+            std::process::exit(2);
+        }
+    };
+    let attachments_dir = cli
+        .attachments_dir
+        .clone()
+        .or_else(|| {
+            std::env::var_os(ENV_ATTACHMENTS_DIR)
+                .map(PathBuf::from)
+                .filter(|path| !path.as_os_str().is_empty())
+        })
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_ATTACHMENTS_DIR));
 
     let mut config = Config::default();
     for raw in &cli.allow_origin {
@@ -137,60 +165,41 @@ fn main() {
                 // The token's value is never logged; only its presence is.
                 tracing::info!(
                     variable = ENV_PROBE_TOKEN,
-                    "the module-probe route also accepts a probe token; it authenticates that one route only"
+                    "the module-probe route also accepts a probe token: it authenticates that one route only"
                 );
             }
         }
-        let state = match cli.database.as_deref() {
-            Some(path) => {
-                match AppState::from_sqlite_with_images_and_gateway_limits(
-                    config,
-                    path,
-                    cli.images_dir.as_deref(),
-                    gateway_limits,
-                )
-                .await
-                {
-                    Ok(state) => state,
-                    Err(error) => {
-                        eprintln!("failed to open --database {}: {error}", path.display());
-                        std::process::exit(1);
-                    }
-                }
-            }
-            None => {
-                if cli.images_dir.is_some() {
-                    eprintln!("--images-dir requires --database");
-                    std::process::exit(2);
-                }
-                match AppState::from_memory_with_live_gateway_limits(config, gateway_limits).await
-                {
-                    Ok(state) => state,
-                    Err(error) => {
-                        eprintln!("failed to initialise the in-memory store: {error}");
-                        std::process::exit(1);
-                    }
-                }
+        let state = match AppState::from_postgres_with_gateway_limits(
+            config,
+            &database_url,
+            &attachments_dir,
+            gateway_limits,
+        )
+        .await
+        {
+            Ok(state) => state,
+            Err(error) => {
+                eprintln!("failed to open the PostgreSQL store: {error}");
+                std::process::exit(1);
             }
         };
-        if let Some(path) = cli.database.as_deref() {
-            tracing::info!(
-                database = %path.display(),
-                "persisting accounts, sessions, messages and contacts in SQLite"
-            );
-        } else {
-            tracing::info!(
-                "keeping accounts, sessions, messages, contacts and the RTX binding in memory; they are lost on restart"
-            );
-        }
+        tracing::info!(
+            attachments = %attachments_dir.display(),
+            "persisting accounts, sessions, messages, contacts and attachments in PostgreSQL"
+        );
         let state = Arc::new(state);
         let listener = tokio::net::TcpListener::bind(addr)
             .await
-            .expect("bind loopback listener");
-        tracing::info!(address = %addr, "modern-rtx server listening (loopback only)");
+            .expect("bind listener");
+        tracing::info!(address = %addr, "modern-rtx server listening");
+        if exposed {
+            tracing::warn!(
+                "explicit non-loopback bind {addr}: the listener is exposed on that interface without TLS; put a TLS terminator in front of it and allow the exact browser origins with --allow-origin"
+            );
+        }
         if lan_opt_in {
             tracing::warn!(
-                "explicit LAN origins configured: sign-in is a real RTX account and password, but there is no TLS and no auth hardening; expose only on a trusted network"
+                "explicit browser origins configured: sign-in is a real RTX account and password, but there is no TLS and no auth hardening; expose only on a trusted network"
             );
         }
         modern_rtx_server::serve(listener, state)

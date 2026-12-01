@@ -206,36 +206,44 @@ connection toggle, the directory scenario controls and the text/file fault
 selectors. A production server answers `404` for `/v1/dev/info`, so the frontend
 keeps its normal sign-in experience and shows no indicator.
 
-## Memory vs SQLite
+## PostgreSQL and schema ownership
 
-Without `--database` everything is in memory: accounts, sessions, messages,
-contacts and the synthetic directory are lost when the process exits.
+The mock stores its synthetic state in PostgreSQL, exactly like the real server:
+`DATABASE_URL` is required, and there is no in-memory and no file-based mode.
+`--attachments-dir PATH` places accepted attachment bytes on disk (it defaults
+to `MODERN_RTX_ATTACHMENTS_DIR`, or `data/attachments`). A restart then restores
+synthetic history, sessions and on-disk attachments without any real-network
+activation.
 
-With `--database PATH` the mock uses the same `SqliteStore` and migrations as the
-real server. `--images-dir PATH` places accepted image bytes on disk (it
-defaults to `images` beside the database and requires `--database`). A restart
-then restores synthetic history, sessions and on-disk attachments without any
-real-network activation.
+The mock owns the schema named by the connection URL's search path, and it
+checks that ownership **before** it migrates, seeds or touches the attachment
+directory:
 
-A database file is only accepted when it is empty or already carries the mock's
-`dev_mock_meta` ownership marker. Any other database is refused on a read-only
-inspection and left untouched, so a real `modern-rtx` database is never treated
-as synthetic state. The mock never persists a legacy binding, credential digest,
+- a fresh schema (no pre-existing objects at all) is claimed in one transaction,
+  which writes the `dev_mock_meta` ownership marker;
+- a schema that already carries exactly that marker is accepted, so a restart
+  works;
+- every other schema is refused on a read-only inspection and left untouched, so
+  the application's own schema is never treated as synthetic state.
+
+The ordinary runtime refuses a schema that carries the marker, so the two never
+share one schema. The mock never persists a legacy binding, credential digest,
 session key or nonce.
 
 ## Build and start
 
 ```sh
 # Rust: build and run the mock on an isolated loopback port.
+# DATABASE_URL must name the schema this mock owns.
+DATABASE_URL=postgres://user:password@localhost:5432/modern_rtx_dev \
 cargo run --locked --offline -p modern-rtx-server --features dev-mock \
   --bin modern-rtx-dev-mock -- --bind 127.0.0.1:8791
 
 # Optional synthetic directory sizes (defaults: 300 members, 40 departments).
 #   --directory-members 300 --directory-departments 40
 
-# Optional durable synthetic state and on-disk attachments.
-#   --database /tmp/modern-rtx-dev-mock.sqlite
-#   --images-dir /tmp/modern-rtx-dev-mock-images
+# Optional attachment root for accepted image and file bytes.
+#   --attachments-dir /tmp/modern-rtx-dev-mock-attachments
 
 # Optional: allow a different UI origin (repeatable).
 #   --allow-origin http://127.0.0.1:1421
@@ -292,8 +300,8 @@ cargo test --locked --offline -p modern-rtx-server --features dev-mock --lib
 The tests cover fixture generation and bounds, the loopback peer's successful
 and failing scenarios, the real parser path, coordinator-driven sign-in/refresh,
 cooldown coalescing, failed-refresh snapshot retention, logout suppression of a
-late commit, zero persisted legacy binding and SQLite ownership/restart
-behaviour. They also cover the loopback port-8000 session: the LOGIN handshake,
+late commit, zero persisted legacy binding and the PostgreSQL schema
+ownership/restart behaviour. They also cover the loopback port-8000 session: the LOGIN handshake,
 the exchanged `0x0803` record, correlated accepted/refused/timeout/close
 outcomes, the parsed inbound `0x0c01`, wrong-recipient refusal, fresh re-login
 after logout, and that a native delivery never consumes a queued legacy fault.

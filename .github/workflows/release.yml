@@ -1,0 +1,261 @@
+name: Release
+
+# Tag pushes build and publish one coordinated release. A manual dispatch only
+# builds and validates: it can never create or rewrite a release.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional vMAJOR.MINOR.PATCH tag to validate against the manifests"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.100.0"
+  BUN_VERSION: "1.4.5"
+
+jobs:
+  validate:
+    name: Validate manifests and version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Check manifest version parity and tag
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+        run: bun run release:check-version
+
+  verify:
+    name: Verification gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: validate
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: rustfmt, clippy
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Start ephemeral PostgreSQL 18.7
+        run: |
+          PGPASSWORD="$(openssl rand -hex 16)"
+          echo "::add-mask::$PGPASSWORD"
+          echo "PGPASSWORD=$PGPASSWORD" >> "$GITHUB_ENV"
+          docker run -d --name modern_rtx_ci_pg \
+            -e "POSTGRES_PASSWORD=$PGPASSWORD" \
+            -p 127.0.0.1:5432:5432 \
+            postgres:18.7
+          for _ in $(seq 1 30); do
+            if docker exec modern_rtx_ci_pg pg_isready -U postgres >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs modern_rtx_ci_pg
+          exit 1
+      - name: Create ownership-marked verification database
+        run: |
+          TEST_DATABASE="modern_rtx_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          echo "TEST_DATABASE=$TEST_DATABASE" >> "$GITHUB_ENV"
+          docker exec -e PGPASSWORD="$PGPASSWORD" modern_rtx_ci_pg \
+            psql -v ON_ERROR_STOP=1 -U postgres -c "CREATE DATABASE ${TEST_DATABASE};"
+          docker exec -e PGPASSWORD="$PGPASSWORD" modern_rtx_ci_pg \
+            psql -v ON_ERROR_STOP=1 -U postgres -c \
+            "COMMENT ON DATABASE ${TEST_DATABASE} IS 'Owned by modern-rtx CI; ephemeral test database for GitHub Actions run ${GITHUB_RUN_ID} attempt ${GITHUB_RUN_ATTEMPT};';"
+      - name: Rust formatting
+        run: cargo fmt --all -- --check
+      - name: Rust tests
+        run: cargo test --workspace --locked
+      - name: Rust tests with dev-mock
+        run: cargo test --workspace --features modern-rtx-server/dev-mock --locked
+      - name: Rust clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Rust clippy with dev-mock
+        run: cargo clippy --workspace --all-targets --features modern-rtx-server/dev-mock --locked -- -D warnings
+      - name: Focused PostgreSQL regressions
+        run: |
+          MODERN_RTX_TEST_DATABASE_URL="postgres://postgres:${PGPASSWORD}@127.0.0.1:5432/${TEST_DATABASE}?sslmode=disable" \
+            cargo test -p modern-rtx-server --test postgres_store --locked -- --ignored --nocapture
+      - name: Frontend install
+        run: bun install --frozen-lockfile
+      - name: Frontend typecheck
+        run: bun run typecheck
+      - name: Frontend tests
+        run: bun run test
+      - name: Script tests
+        run: bun run test:scripts
+      - name: Frontend build
+        run: bun run build
+      - name: Generated contract check
+        run: bun run check:generated
+      - name: Stop ephemeral PostgreSQL
+        if: always()
+        run: docker rm -f modern_rtx_ci_pg || true
+
+  server-linux:
+    name: Server Linux x86_64 musl
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: validate
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-unknown-linux-musl
+      - name: Install isolated pinned musl tooling
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: "0.13.10"
+      - name: Build musl server
+        run: |
+          uv tool run --from cargo-zigbuild==0.24.1 --with ziglang==0.17.1 \
+            cargo-zigbuild zigbuild --release --locked \
+            --target x86_64-unknown-linux-musl \
+            -p modern-rtx-server --bin modern-rtx-server
+      - name: Inspect musl linkage and smoke-test
+        run: |
+          binary="target/x86_64-unknown-linux-musl/release/modern-rtx-server"
+          file "$binary"
+          readelf -l "$binary" | tee /tmp/readelf.txt
+          if grep -q 'INTERP' /tmp/readelf.txt; then
+            echo "unexpected dynamic interpreter in musl binary" >&2
+            exit 1
+          fi
+          "$binary" --help >/dev/null
+          "$binary" --export-openapi /tmp/native-openapi.json
+          python3 -c 'import json,sys; json.load(open("/tmp/native-openapi.json"))'
+      - name: Package archive
+        run: |
+          version="${{ needs.validate.outputs.version }}"
+          mkdir -p staging
+          cp target/x86_64-unknown-linux-musl/release/modern-rtx-server staging/
+          cp LICENSE staging/
+          archive="modern-rtx-server-${version}-x86_64-unknown-linux-musl.tar.gz"
+          tar -czf "$archive" -C staging modern-rtx-server LICENSE
+          test "$(tar -tzf "$archive" | sort | tr '\n' ' ')" = "LICENSE modern-rtx-server "
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-server-linux
+          path: modern-rtx-server-*-x86_64-unknown-linux-musl.tar.gz
+          if-no-files-found: error
+
+  server-windows:
+    name: Server Windows x86_64 MSVC
+    runs-on: windows-latest
+    timeout-minutes: 60
+    needs: validate
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-pc-windows-msvc
+      - name: Build Windows server
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc -p modern-rtx-server --bin modern-rtx-server
+      - name: Package archive
+        shell: pwsh
+        run: |
+          $version = "${{ needs.validate.outputs.version }}"
+          New-Item -ItemType Directory -Force staging | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/modern-rtx-server.exe staging/
+          Copy-Item LICENSE staging/
+          Compress-Archive -Path staging/* -DestinationPath "modern-rtx-server-$version-x86_64-pc-windows-msvc.zip"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-server-windows
+          path: modern-rtx-server-*-x86_64-pc-windows-msvc.zip
+          if-no-files-found: error
+
+  client-windows:
+    name: Client Windows x64 NSIS
+    runs-on: windows-latest
+    timeout-minutes: 60
+    needs: validate
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-pc-windows-msvc
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Build unsigned NSIS installer
+        working-directory: apps/desktop
+        run: bun run desktop:build -- --target x86_64-pc-windows-msvc --bundles nsis -- --locked
+      - name: Package installer
+        shell: pwsh
+        run: |
+          $version = "${{ needs.validate.outputs.version }}"
+          $installers = @(Get-ChildItem "apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe")
+          if ($installers.Count -ne 1) {
+            throw "expected exactly one NSIS installer, found $($installers.Count)"
+          }
+          Copy-Item $installers[0].FullName "modern-rtx-client-$version-windows-x64-setup.exe"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-client-windows
+          path: modern-rtx-client-*-windows-x64-setup.exe
+          if-no-files-found: error
+
+  release:
+    name: Publish coordinated release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs:
+      - validate
+      - verify
+      - server-linux
+      - server-windows
+      - client-windows
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+      - name: Assemble checksums
+        run: |
+          cd dist
+          count="$(find . -maxdepth 1 -type f ! -name SHA256SUMS | wc -l)"
+          if [ "$count" -ne 3 ]; then
+            echo "expected three release payloads, found $count" >&2
+            ls -la >&2
+            exit 1
+          fi
+          sha256sum -- * > SHA256SUMS
+          cat SHA256SUMS
+      - uses: softprops/action-gh-release@v3.0.5
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          files: |
+            dist/modern-rtx-server-*.tar.gz
+            dist/modern-rtx-server-*.zip
+            dist/modern-rtx-client-*-setup.exe
+            dist/SHA256SUMS
+          fail_on_unmatched_files: true
+          generate_release_notes: true

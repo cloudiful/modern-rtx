@@ -7,17 +7,16 @@ export interface ParsedEndpoint {
 
 export class EndpointError extends Error {}
 
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1'])
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]'])
 
 const FALLBACK_ENDPOINT = 'http://127.0.0.1:8787'
 
 /**
- * Explicit opt-in LAN context.
+ * The context the client resolves its default endpoint from.
  *
- * `lanOrigin` is the single validated origin configured through
- * `VITE_DEMO_LAN_ORIGIN`; `pageOrigin` is the actual window origin. A
- * non-loopback endpoint is accepted only when the page and the requested
- * endpoint both exactly equal the configured origin.
+ * `pageOrigin` is the actual window origin. `lanOrigin` is the single
+ * validated origin configured through `VITE_DEMO_LAN_ORIGIN`; it names the
+ * origin the client is expected to ride the same-origin proxy from.
  */
 export interface EndpointContext {
   pageOrigin: string | null
@@ -67,28 +66,34 @@ function isLoopbackOrigin(origin: string): boolean {
   }
 }
 
-/** A configured LAN origin is usable only from, and for, itself. */
-function matchesConfiguredOrigin(origin: string, context: EndpointContext): boolean {
-  return (
-    context.lanOrigin !== null &&
-    context.pageOrigin === context.lanOrigin &&
-    origin === context.lanOrigin
-  )
+/**
+ * A secure origin: the only transport a remote host may use.
+ *
+ * Plaintext HTTP is confined to loopback, so a remote endpoint is always
+ * `https` (and its event stream `wss`).
+ */
+function isSecureOrigin(origin: string): boolean {
+  try {
+    return new URL(origin).protocol === 'https:'
+  } catch {
+    return false
+  }
 }
 
 /**
  * Default endpoint for the desktop client.
  *
- * With no explicit LAN configuration the loopback page origin (or the loopback
- * fallback) is used. When `VITE_DEMO_LAN_ORIGIN` names the exact current page
- * origin, that origin is used so the LAN page rides the same-origin proxy
- * instead of silently pointing at the client's own loopback.
+ * A browser page keeps talking to its own origin whenever that origin is
+ * usable: a loopback page rides the local proxy, and an `https` page rides
+ * its own secure origin. Any other page (a remote plaintext page, or the
+ * `tauri://` window) falls back to the local loopback server, and the
+ * operator can point the client elsewhere explicitly.
  */
 export function defaultEndpoint(context: EndpointContext = currentContext()): string {
-  if (context.lanOrigin && context.pageOrigin === context.lanOrigin) {
+  if (context.lanOrigin && context.pageOrigin === context.lanOrigin && isSecureOrigin(context.lanOrigin)) {
     return context.lanOrigin
   }
-  if (context.pageOrigin && isLoopbackOrigin(context.pageOrigin)) {
+  if (context.pageOrigin && (isLoopbackOrigin(context.pageOrigin) || isSecureOrigin(context.pageOrigin))) {
     return context.pageOrigin
   }
   return FALLBACK_ENDPOINT
@@ -97,16 +102,13 @@ export function defaultEndpoint(context: EndpointContext = currentContext()): st
 /**
  * Parse and validate a server endpoint.
  *
- * Loopback `http`/`https` endpoints are always accepted. A non-loopback
- * endpoint is accepted only when it exactly equals the configured
- * `VITE_DEMO_LAN_ORIGIN` and the page itself is served from that origin; every
- * other non-loopback value is rejected. Credentials, query, fragment and path
- * are always rejected.
+ * A loopback endpoint may use `http` or `https`. A remote endpoint must use
+ * `https`: plaintext HTTP to a remote host is refused, because the session
+ * token would travel unencrypted. The value must be one canonical origin —
+ * no credentials, query, fragment, path, wildcard or ambiguous spelling — so
+ * the endpoint the client dials is exactly the one the operator typed.
  */
-export function parseEndpoint(
-  raw: string,
-  context: EndpointContext = currentContext(),
-): ParsedEndpoint {
+export function parseEndpoint(raw: string): ParsedEndpoint {
   const trimmed = raw.trim()
   if (!trimmed) {
     throw new EndpointError('Endpoint is required')
@@ -123,6 +125,9 @@ export function parseEndpoint(
   if (url.username || url.password) {
     throw new EndpointError('Endpoint must not contain credentials')
   }
+  if (url.hostname.includes('*')) {
+    throw new EndpointError('Endpoint must not contain a wildcard')
+  }
   if (url.search || url.hash) {
     throw new EndpointError('Endpoint must not contain a query or fragment')
   }
@@ -130,10 +135,17 @@ export function parseEndpoint(
     throw new EndpointError('Endpoint must not contain a path')
   }
   const origin = `${url.protocol}//${url.host}`
-  if (!LOOPBACK_HOSTS.has(url.hostname) && !matchesConfiguredOrigin(origin, context)) {
+  // The origin must be spelled exactly as the URL parser serializes it, so a
+  // host that merely looks like another one (`2130706433`, `EXAMPLE.com`)
+  // is refused instead of being silently rewritten.
+  const spelled = trimmed.endsWith('/') ? trimmed.slice(0, -1) : trimmed
+  if (spelled !== origin) {
     throw new EndpointError(
-      'Endpoint must be loopback (127.0.0.1, localhost or ::1) unless VITE_DEMO_LAN_ORIGIN names this exact origin',
+      'Endpoint must be a canonical origin such as https://modern-rtx.example.com',
     )
+  }
+  if (!LOOPBACK_HOSTS.has(url.hostname) && url.protocol !== 'https:') {
+    throw new EndpointError('Endpoint must use https for a remote host')
   }
   const ws = `${url.protocol === 'https:' ? 'wss:' : 'ws:'}//${url.host}`
   return { http: origin, ws }

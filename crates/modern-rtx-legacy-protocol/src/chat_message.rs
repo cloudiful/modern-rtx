@@ -71,6 +71,9 @@
 
 use core::fmt;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+
 use crate::attachment::{
     ATTACHMENT_CLOSE, ATTACHMENT_OPEN, AttachmentKind, MAX_OUTBOUND_FILE_NAME_UNITS,
 };
@@ -141,8 +144,6 @@ const ATTACHMENT_TXT_MARKER: u16 = ATTACHMENT_OPEN;
 /// only inserts the element when it finds one; without it
 /// the marker is drawn as ordinary text.
 const ATTACHMENT_TXT_CLOSE: u16 = ATTACHMENT_CLOSE;
-
-const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 /// A caller-supplied string inside the chat documents, used in errors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -581,30 +582,11 @@ fn push_decimal(out: &mut Vec<u16>, value: u32) {
 }
 
 fn base64_encode(input: &[u8; IM_BUFFER_BYTES]) -> [u8; IM_BUFFER_BASE64_LEN] {
-    let mut out = [b'='; IM_BUFFER_BASE64_LEN];
-    let mut src = 0_usize;
-    let mut dst = 0_usize;
-    while src + 3 <= input.len() {
-        let first = input[src];
-        let second = input[src + 1];
-        let third = input[src + 2];
-        out[dst] = BASE64[usize::from(first >> 2)];
-        out[dst + 1] = BASE64[usize::from(((first & 0x03) << 4) | (second >> 4))];
-        out[dst + 2] = BASE64[usize::from(((second & 0x0f) << 2) | (third >> 6))];
-        out[dst + 3] = BASE64[usize::from(third & 0x3f)];
-        src += 3;
-        dst += 4;
-    }
-    let remaining = input.len() - src;
-    if remaining == 2 {
-        let first = input[src];
-        let second = input[src + 1];
-        out[dst] = BASE64[usize::from(first >> 2)];
-        out[dst + 1] = BASE64[usize::from(((first & 0x03) << 4) | (second >> 4))];
-        out[dst + 2] = BASE64[usize::from((second & 0x0f) << 2)];
-        out[dst + 3] = b'=';
-    }
-    out
+    let encoded = STANDARD.encode(input);
+    encoded
+        .as_bytes()
+        .try_into()
+        .expect("the message-id buffer always encodes to 28 characters")
 }
 
 fn encode_im_message_id(id: &[u8]) -> Result<[u8; IM_BUFFER_BASE64_LEN], ChatMessageError> {
