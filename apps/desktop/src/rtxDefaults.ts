@@ -2,12 +2,13 @@
  * The one RTX server this deployment talks to.
  *
  * The host and port are build-time constants, not user settings: a malformed
- * override is ignored and the built-in default is used instead of failing the
- * build or letting the UI point at an arbitrary address.
+ * override is ignored instead of failing the build or letting the UI point at
+ * an arbitrary address. There is no built-in host, so a build without a valid
+ * `MODERN_RTX_HOST` has no RTX server and cannot sign in.
  */
 
-/** Fixed RTX server host for this deployment. */
-export const FALLBACK_RTX_HOST = '10.1.0.2'
+/** Empty, because no host is built in; a valid build override replaces it. */
+export const FALLBACK_RTX_HOST = ''
 
 /** Fixed RTX server port for this deployment. */
 export const FALLBACK_RTX_PORT = 8000
@@ -15,7 +16,7 @@ export const FALLBACK_RTX_PORT = 8000
 function isBareHost(value: string): boolean {
   return (
     value.length > 0 &&
-    value === value.trim() &&
+    !/[\s\u0000-\u001f\u007f]/.test(value) &&
     !value.includes('://') &&
     !value.includes('/') &&
     !value.includes('?') &&
@@ -40,13 +41,13 @@ function hostFromBuild(value: string | undefined): string {
   return isBareHost(value) ? value : FALLBACK_RTX_HOST
 }
 
-/** RTX host, from `VITE_RTX_DEFAULT_HOST` when it is a bare host. */
-export const RTX_DEFAULT_HOST = hostFromBuild(import.meta.env.VITE_RTX_DEFAULT_HOST)
+/** RTX host, from `MODERN_RTX_HOST` when it is a bare host. */
+export const RTX_DEFAULT_HOST = hostFromBuild(import.meta.env.MODERN_RTX_HOST)
 
-/** RTX port, from `VITE_RTX_DEFAULT_PORT` when it is a whole port number. */
-export const RTX_DEFAULT_PORT = parsePort(import.meta.env.VITE_RTX_DEFAULT_PORT) ?? FALLBACK_RTX_PORT
+/** RTX port, from `MODERN_RTX_PORT` when it is a whole port number. */
+export const RTX_DEFAULT_PORT = parsePort(import.meta.env.MODERN_RTX_PORT) ?? FALLBACK_RTX_PORT
 
-/** The fixed server as shown to the user, `host:port`. */
+/** The configured server as `host:port`, with an empty host when none is configured. */
 export const RTX_DEFAULT_SERVER = `${RTX_DEFAULT_HOST}:${RTX_DEFAULT_PORT}`
 
 /**

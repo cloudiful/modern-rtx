@@ -9,10 +9,11 @@ interface ImportMetaEnv {
    */
   readonly VITE_DEMO_LAN_ORIGIN?: string
   /**
-   * Fixed RTX server host for this deployment. A malformed value is ignored
-   * and the built-in default is used. Not a secret.
+   * RTX server host for this deployment. Required for real-server mode: a
+   * missing or malformed value leaves the build without a host, and sign-in
+   * stays disabled. Not a secret.
    */
-  readonly VITE_RTX_DEFAULT_HOST?: string
+  readonly MODERN_RTX_HOST?: string
   /** Fixed RTX server port for this deployment. Not a secret. */
-  readonly VITE_RTX_DEFAULT_PORT?: string
+  readonly MODERN_RTX_PORT?: string
 }

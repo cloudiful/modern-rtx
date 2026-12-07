@@ -40,7 +40,9 @@ what runs today and what is deliberately out of scope; it is not a progress log.
   its own ephemeral loopback listener and never accepts a caller-supplied dial
   target.
 - Live mode uses the RTX host and port supplied at sign-in, stored per account;
-  the client build's default UI endpoint is `10.1.0.2:8000`. It is not a general
+  the client build must configure `MODERN_RTX_HOST` (`MODERN_RTX_PORT`
+  is optional, default `8000`) and has no built-in endpoint, so an unconfigured
+  build cannot sign in. It is not a general
   deployment or connection manager. The included gateway carries no
   production-hardening guarantee.
 - No TLS, production authentication hardening, OS notifications, packaging or

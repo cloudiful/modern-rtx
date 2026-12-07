@@ -101,8 +101,15 @@ real RTX account:
 cargo run -p modern-rtx-server
 ```
 
-The client build's default UI endpoint is `10.1.0.2:8000`, a build-time default
-rather than an editable login control; the server honours the RTX host and port
+The client has no built-in RTX endpoint: real-server mode needs
+`MODERN_RTX_HOST` in the client build (for example `rtx.example`), and
+`MODERN_RTX_PORT` is optional and defaults to `8000`. Both are build-time
+Vite configuration — export them in the shell that starts Vite or put them in
+`apps/desktop/.env.local` — not server runtime variables and not editable login
+controls, and without a valid bare host sign-in stays disabled. The GitHub
+Windows client build reads the same names from repository Actions variables;
+set them before packaging a real-server client. They are embedded in the
+client bundle, not secrets. The server honours the RTX host and port
 supplied at sign-in and stores them per account. The loopback API server binds `127.0.0.1:8787` by default; an explicit
 non-loopback `--bind` is accepted for a deliberate remote setup, and the server
 has no TLS of its own, so a TLS terminator belongs in front of it. The client

@@ -115,20 +115,26 @@ evidence that a real RTX client or server interoperates.
 ## Real-server mode (real RTX endpoint)
 
 The production-style server mode is separate from the external mock. It requires
-a reachable RTX server and a real RTX account. The client build's default
-endpoint is `10.1.0.2:8000`, a build-time UI default rather than an editable
-login control; the server honours the RTX host and port supplied at sign-in and
-stores them per account. The gateway implementation (text, image, file and
-organisation-directory sync) is complete and was previously exercised against a
-real RTX server; it carries no production-hardening guarantee.
+a reachable RTX server and a real RTX account. The client has no built-in RTX
+endpoint: the build must set `MODERN_RTX_HOST` (for example
+`rtx.example`), and `MODERN_RTX_PORT` is optional and defaults to `8000`.
+Both are build-time Vite configuration — export them in the shell that starts
+Vite or put them in `apps/desktop/.env.local` — not server runtime variables
+and not editable login controls. Without a valid bare host the sign-in form
+stays disabled and explains what to configure. The server honours the RTX host
+and port supplied at sign-in and stores them per account. The gateway
+implementation (text, image, file and organisation-directory sync) is complete
+and was previously exercised against a real RTX server; it carries no
+production-hardening guarantee.
 
 ```bash
 cargo run -p modern-rtx-server
 ```
 
 Then start the client as above without `VITE_DEMO_API_TARGET` (the proxy targets
-the normal loopback server port `8787`). Sign-in is a real RTX LOGIN. Do not use
-real credentials with the development mock.
+the normal loopback server port `8787`), with `MODERN_RTX_HOST` exported in
+that shell. Sign-in is a real RTX LOGIN. Do not use real credentials with the
+development mock.
 
 The server binds loopback by default. An explicit non-loopback `--bind` is
 accepted for a deliberate remote setup, and the client can then be pointed at
