@@ -202,6 +202,9 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Build unsigned NSIS installer
         working-directory: apps/desktop
+        env:
+          MODERN_RTX_HOST: ${{ vars.MODERN_RTX_HOST }}
+          MODERN_RTX_PORT: ${{ vars.MODERN_RTX_PORT }}
         run: bun run desktop:build -- --target x86_64-pc-windows-msvc --bundles nsis -- --locked
       - name: Package installer
         shell: pwsh

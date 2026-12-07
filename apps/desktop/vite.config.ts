@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import process from 'node:process'
@@ -6,6 +6,7 @@ import { fileURLToPath, URL } from 'node:url'
 
 const DEFAULT_API_TARGET = 'http://127.0.0.1:8787'
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1'])
+const CONFIG_DIR = fileURLToPath(new URL('.', import.meta.url))
 
 /**
  * Dev-proxy target for the demo server.
@@ -71,29 +72,37 @@ function insecureOriginUuid(): Plugin {
   }
 }
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), insecureOriginUuid()],
-  resolve: {
-    alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, CONFIG_DIR, ['MODERN_RTX_HOST', 'MODERN_RTX_PORT'])
+  return {
+    envDir: CONFIG_DIR,
+    define: {
+      'import.meta.env.MODERN_RTX_HOST': JSON.stringify(env.MODERN_RTX_HOST ?? ''),
+      'import.meta.env.MODERN_RTX_PORT': JSON.stringify(env.MODERN_RTX_PORT ?? ''),
     },
-  },
-  server: {
-    host: '127.0.0.1',
-    port: 1420,
-    strictPort: true,
-    proxy: {
-      '/health': { target: apiTarget() },
-      '/v1': { target: apiTarget(), ws: true },
+    plugins: [react(), tailwindcss(), insecureOriginUuid()],
+    resolve: {
+      alias: {
+        '@': fileURLToPath(new URL('./src', import.meta.url)),
+      },
     },
-  },
-  preview: {
-    host: '127.0.0.1',
-    port: 1420,
-    strictPort: true,
-    proxy: {
-      '/health': { target: apiTarget() },
-      '/v1': { target: apiTarget(), ws: true },
+    server: {
+      host: '127.0.0.1',
+      port: 1420,
+      strictPort: true,
+      proxy: {
+        '/health': { target: apiTarget() },
+        '/v1': { target: apiTarget(), ws: true },
+      },
     },
-  },
+    preview: {
+      host: '127.0.0.1',
+      port: 1420,
+      strictPort: true,
+      proxy: {
+        '/health': { target: apiTarget() },
+        '/v1': { target: apiTarget(), ws: true },
+      },
+    },
+  }
 })

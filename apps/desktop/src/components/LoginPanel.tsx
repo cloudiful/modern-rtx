@@ -14,6 +14,7 @@ import { validateSignInDraft, type SignInDraft, type SignInFieldErrors } from '@
 
 export function LoginPanel({ snapshot }: { snapshot: ChatSnapshot }) {
   const busy = snapshot.state === 'connecting'
+  const hostMissing = RTX_DEFAULT_HOST === ''
   const [draft, setDraft] = useState<SignInDraft>(() => ({
     rtxAccount: browserSessionStore.loadRtxAccount() ?? '',
     password: '',
@@ -26,7 +27,7 @@ export function LoginPanel({ snapshot }: { snapshot: ChatSnapshot }) {
 
   function submitRtx(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
-    if (busy) return
+    if (busy || hostMissing) return
     const errors = validateSignInDraft(draft)
     setFieldErrors(errors)
     if (Object.keys(errors).length > 0) return
@@ -90,10 +91,17 @@ export function LoginPanel({ snapshot }: { snapshot: ChatSnapshot }) {
               )}
             </div>
 
-            <Button data-testid="rtx-signin-button" type="submit" disabled={busy}>
+            <Button data-testid="rtx-signin-button" type="submit" disabled={busy || hostMissing}>
               {busy ? loginCopy.signingIn : loginCopy.submit}
             </Button>
           </form>
+
+          {hostMissing && (
+            <Alert variant="destructive" data-testid="login-config-error">
+              <AlertTitle>{loginCopy.configErrorTitle}</AlertTitle>
+              <AlertDescription>{loginCopy.configError}</AlertDescription>
+            </Alert>
+          )}
 
           {snapshot.error && (
             <Alert variant="destructive" data-testid="login-error">

@@ -69,11 +69,11 @@ Consequences worth stating:
 Client behaviour:
 
 - The login form asks only for the RTX account and password. The RTX host and
-  port are build-time constants
-  (`apps/desktop/src/rtxDefaults.ts`, overrideable with
-  `VITE_RTX_DEFAULT_HOST` / `VITE_RTX_DEFAULT_PORT`; invalid overrides fall
-  back to the defaults) and are displayed read-only. The client talks only to
-  its own origin.
+  port come from build-time Vite configuration in
+  `apps/desktop/src/rtxDefaults.ts`: `MODERN_RTX_HOST` is required for
+  real-server sign-in, and `MODERN_RTX_PORT` defaults to `8000`. A missing
+  or invalid host disables sign-in with a configuration error; these values are
+  not editable login controls. The client connects to its configured backend.
 - After login the browser stores the token, the server-returned identity and
   the expiry in `localStorage` (`modern-rtx.session.v1`); the RTX account name
   is kept separately (`modern-rtx.rtx-account.v1`) for prefill. On startup the
