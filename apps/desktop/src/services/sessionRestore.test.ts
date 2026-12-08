@@ -298,8 +298,6 @@ describe('session restore', () => {
     )
 
     await service.loginWithRtx('account-a', {
-      serverHost: '192.0.2.10',
-      serverPort: 8000,
       password: 'synthetic-pw',
     })
 
@@ -326,8 +324,6 @@ describe('session restore', () => {
     })
 
     await service.loginWithRtx('account-a', {
-      serverHost: '192.0.2.10',
-      serverPort: 8000,
       password: 'synthetic-pw',
     })
 

@@ -1,4 +1,4 @@
-import { defineConfig, loadEnv, type Plugin } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import process from 'node:process'
@@ -72,14 +72,9 @@ function insecureOriginUuid(): Plugin {
   }
 }
 
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, CONFIG_DIR, ['MODERN_RTX_HOST', 'MODERN_RTX_PORT'])
+export default defineConfig(() => {
   return {
     envDir: CONFIG_DIR,
-    define: {
-      'import.meta.env.MODERN_RTX_HOST': JSON.stringify(env.MODERN_RTX_HOST ?? ''),
-      'import.meta.env.MODERN_RTX_PORT': JSON.stringify(env.MODERN_RTX_PORT ?? ''),
-    },
     plugins: [react(), tailwindcss(), insecureOriginUuid()],
     resolve: {
       alias: {

@@ -849,7 +849,7 @@
           "auth"
         ],
         "summary": "`POST /v1/sessions` — sign in with a real RTX account and password.",
-        "description": "The RTX account name, the server address and the password are all required;\nthe LOGIN attempt is the password verification and the resulting session is\nthe legacy session.\n\nThis is the only sign-in. A request missing any required field is a `400`\nthat names the missing fields.",
+        "description": "The RTX account name and the password are both required; the RTX server\naddress is this server's own runtime configuration and is never accepted\nfrom a client. The LOGIN attempt is the password verification and the\nresulting session is the legacy session.\n\nThis is the only sign-in. A request missing any required field is a `400`\nthat names the missing fields.",
         "operationId": "create_session",
         "requestBody": {
           "content": {
@@ -1092,27 +1092,15 @@
       },
       "CreateSessionRequest": {
         "type": "object",
-        "description": "Request body of `POST /v1/sessions`.\n\nA sign-in is always a real RTX sign-in: the account name, the RTX server\naddress and the password are all required. A request that omits any of them\nis rejected with a `400` that names the missing fields, before any\nconnection is attempted.\n\nThe `Debug` implementation is written by hand and never prints the\npassword: a derived `Debug` would make an incidental `{:?}` in a log line\nor a test failure message leak it.",
+        "description": "Request body of `POST /v1/sessions`.\n\nA sign-in is always a real RTX sign-in: the account name and the password are\nboth required, and the RTX server address comes from the server's own runtime\nconfiguration. A request that omits either of them is rejected with a `400`\nthat names the missing fields, before any connection is attempted.\n\nThe `Debug` implementation is written by hand and never prints the\npassword: a derived `Debug` would make an incidental `{:?}` in a log line\nor a test failure message leak it.",
         "required": [
           "user_id",
-          "server_host",
-          "server_port",
           "password"
         ],
         "properties": {
           "password": {
             "type": "string",
             "description": "The RTX password.\n\nIt must be **ASCII-only** and at most **16 characters** for the same\nreason the credential derivation enforces: this build has no code-page\nconverter, so a non-ASCII password would derive digests the legacy\nserver rejects. It lives only in this request body: it is never echoed,\nstored, logged or put in a URL, and only the derived compatibility\ndigests are persisted."
-          },
-          "server_host": {
-            "type": "string",
-            "description": "RTX server host: a bare hostname or IP literal, never a URL."
-          },
-          "server_port": {
-            "type": "integer",
-            "format": "int32",
-            "description": "RTX server TCP port.",
-            "minimum": 0
           },
           "user_id": {
             "type": "string",

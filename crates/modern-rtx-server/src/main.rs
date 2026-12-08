@@ -12,6 +12,7 @@ use modern_rtx_server::gateway::{
     trace_inbound_enabled,
 };
 use modern_rtx_server::openapi::write_openapi;
+use modern_rtx_server::rtx_endpoint::RtxEndpoint;
 use modern_rtx_server::state::{AppState, Config, DEFAULT_BIND, parse_allowed_origin};
 
 /// Environment variable that names the PostgreSQL database to use.
@@ -67,6 +68,18 @@ fn main() {
         return;
     }
 
+    // The RTX upstream of this process is read and validated here, once, before
+    // any database, attachment directory or runtime work starts: a server that
+    // cannot name its upstream refuses to start instead of falling back to a
+    // stored or client-supplied address.
+    let rtx_endpoint = match RtxEndpoint::from_env() {
+        Ok(endpoint) => endpoint,
+        Err(error) => {
+            eprintln!("invalid RTX runtime configuration: {error}");
+            std::process::exit(2);
+        }
+    };
+
     let addr: SocketAddr = match cli.bind.parse() {
         Ok(addr) => addr,
         Err(error) => {
@@ -100,7 +113,10 @@ fn main() {
         })
         .unwrap_or_else(|| PathBuf::from(DEFAULT_ATTACHMENTS_DIR));
 
-    let mut config = Config::default();
+    let mut config = Config {
+        rtx_endpoint: Some(rtx_endpoint),
+        ..Config::default()
+    };
     for raw in &cli.allow_origin {
         match parse_allowed_origin(raw) {
             Ok(origin) => {

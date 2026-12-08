@@ -140,9 +140,10 @@ phases must respect.
 ## Sign-in, enrollment and routing
 
 - There is exactly one sign-in: `POST /v1/sessions` with a real RTX account
-  name, its server host and port, and its password. All four fields are
-  required; a missing one is a `400` that names it. The password is verified by
-  a real legacy LOGIN, and the live session that proves it is kept.
+  name and its password. Both fields are required; a missing one is a `400`
+  that names it. The password is verified by a real legacy LOGIN against the
+  server process's runtime-configured RTX upstream, and the live session that
+  proves it is kept.
 - The account realm is always `rtx`; no synthetic identity exists and no
   provider selector is accepted. Sessions reference stored account rows, with
   stable `user_id` keys and display names never used as keys. A name that never
@@ -231,10 +232,10 @@ the application.
 Production authentication hardening and TLS deployment, multi-tenant account
 management beyond one bound RTX account per web account, notifications,
 packaging, a dynamic plugin loader and federation/P2P are out of scope for this
-slice. The live legacy gateway is included and targets the RTX host and port
-supplied at sign-in, stored per account; it is not a general connection manager
-and carries no production-hardening guarantee. The local server is not a
-production deployment.
+slice. The live legacy gateway is included and targets the server process's
+runtime-configured RTX host and port, stored per account; it is not a general
+connection manager and carries no production-hardening guarantee. The local
+server is not a production deployment.
 
 ## Provenance
 

@@ -41,6 +41,7 @@ use crate::gateway::{
     ModuleProbeError, ReceiveGate, SessionGate, SimulatedGateway, validate_recipient_name,
 };
 use crate::provider::Account;
+use crate::rtx_endpoint::RtxEndpoint;
 #[cfg(test)]
 use crate::store::MemoryStore;
 use crate::store::{
@@ -227,6 +228,13 @@ pub struct Config {
     /// It is `None` unless the server was started with the probe token
     /// variable, and it is ignored entirely while the probe itself is off.
     pub probe_token: Option<ProbeToken>,
+    /// The one authoritative RTX upstream of this process.
+    ///
+    /// A normal server always has one: it was validated from the runtime
+    /// environment before anything else started. It is `None` only for the
+    /// development-only mock, which has no RTX connection at all, and for a
+    /// test that deliberately builds a state without an upstream.
+    pub rtx_endpoint: Option<RtxEndpoint>,
     /// Whether this process is the development-only mock.
     ///
     /// Only the `dev-mock` feature compiles this flag and the routes that read
@@ -245,6 +253,7 @@ impl Default for Config {
             max_frame_bytes: DEFAULT_MAX_FRAME_BYTES,
             allowed_origins: ALLOWED_ORIGINS.iter().map(|s| (*s).to_string()).collect(),
             probe_token: None,
+            rtx_endpoint: None,
             #[cfg(feature = "dev-mock")]
             dev_mock: false,
         }
@@ -350,12 +359,14 @@ impl core::fmt::Debug for Session {
 ///
 /// It is not a wire DTO: the public binding-management route is gone, and the
 /// binding is an implementation detail of credential sign-in and of the live
-/// gateway. It never contains a password or a credential digest.
+/// gateway. The address fields describe this process's runtime endpoint, never
+/// the address a stored row happens to carry. It never contains a password or a
+/// credential digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LegacyBindingView {
-    /// RTX server host currently configured.
+    /// RTX server host this process talks to.
     pub server_host: String,
-    /// RTX server TCP port currently configured.
+    /// RTX server TCP port this process talks to.
     pub server_port: u16,
     /// The bound RTX account name.
     pub rtx_account: String,
@@ -1920,6 +1931,7 @@ impl BindingCoordinator {
     }
 
     /// The detached bind mutation: lock, write, reconcile, return.
+    #[cfg(test)]
     async fn run_bind(
         self: Arc<Self>,
         account: String,
@@ -2870,14 +2882,29 @@ impl AppState {
     }
 
     /// [`AppState::from_postgres`] with explicit live-gateway budgets.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Backend`] when the configuration carries no runtime RTX
+    /// endpoint: a production gateway is built for exactly one upstream and has
+    /// no path that would fall back to a stored address.
     pub async fn from_postgres_with_gateway_limits(
         config: Config,
         database_url: &str,
         attachments_dir: impl AsRef<Path>,
         limits: LiveGatewayLimits,
     ) -> Result<Self, StoreError> {
+        let Some(endpoint) = config.rtx_endpoint.clone() else {
+            return Err(StoreError::Backend(
+                "the runtime RTX endpoint is not configured".into(),
+            ));
+        };
         let store = Arc::new(open_postgres_store(database_url, attachments_dir).await?);
-        let gateway = Arc::new(LiveLegacyGateway::with_limits(store.clone(), limits));
+        let gateway = Arc::new(LiveLegacyGateway::with_endpoint(
+            store.clone(),
+            limits,
+            endpoint,
+        ));
         Ok(Self::with_store_and_components(config, store, gateway))
     }
 
@@ -3180,18 +3207,20 @@ impl AppState {
         Ok(response)
     }
 
-    /// Signs a web user in with their real RTX server, RTX account and
-    /// password.
+    /// Signs a web user in with their RTX account and password.
     ///
     /// This is the only sign-in path. The password is verified the only way the
     /// legacy protocol allows: by attempting a real LOGIN. The derivation, the
     /// persisted binding and the LOGIN all happen inside this call; the
     /// password is borrowed from the request and is not retained anywhere.
     ///
+    /// The RTX server address is never an input: it is this process's runtime
+    /// endpoint, shared with the live gateway.
+    ///
     /// # Ordering
     ///
-    /// 1. Validate the host, port, account and password shape; nothing is
-    ///    written for an invalid request.
+    /// 1. Validate the account and password shape; nothing is written for an
+    ///    invalid request.
     /// 2. Persist the legacy configuration and the credential binding through
     ///    the ordinary bind path, so the one-RTX-account-per-web-account rule
     ///    and the atomic replace still hold.
@@ -3205,21 +3234,24 @@ impl AppState {
     ///
     /// # Errors
     ///
-    /// [`ApiError::InvalidRequest`] for an invalid host, port, account or
+    /// [`ApiError::ProviderUnavailable`] when this process has no runtime RTX
+    /// endpoint; [`ApiError::InvalidRequest`] for an invalid account or
     /// password; [`ApiError::Conflict`] when another web account already holds
     /// the RTX account; [`ApiError::RtxLoginRejected`] when the server declined
     /// the credentials; [`ApiError::RtxServerUnreachable`] when the server
-    /// could not be reached; [`ApiError::ProviderUnavailable`] when this state
-    /// has no live gateway; [`ApiError::Internal`] when the binding could not
+    /// could not be reached; [`ApiError::Internal`] when the binding could not
     /// be rolled back.
     pub async fn create_rtx_session(
         &self,
-        server_host: &str,
-        server_port: u16,
         rtx_account: &str,
         password: &str,
     ) -> Result<CreateSessionResponse, ApiError> {
-        validate_rtx_sign_in(server_host, server_port, rtx_account, password)?;
+        let Some(endpoint) = self.config.rtx_endpoint.as_ref() else {
+            return Err(ApiError::ProviderUnavailable(
+                "this server has no configured RTX upstream".to_string(),
+            ));
+        };
+        validate_rtx_sign_in(rtx_account, password)?;
         let narrowed = NarrowedPassword {
             bytes: password.as_bytes(),
             wide_count: password.len(),
@@ -3245,7 +3277,8 @@ impl AppState {
 
         let coordinator = Arc::clone(&self.binding);
         let account = rtx_account.to_string();
-        let host = server_host.to_string();
+        let host = endpoint.host().to_string();
+        let server_port = endpoint.port();
         let handle = tokio::spawn(async move {
             let _permit = permit;
             coordinator
@@ -3826,13 +3859,17 @@ impl AppState {
 
     /// Binds the web account's own legacy RTX account.
     ///
-    /// Internal wiring, not a product endpoint: the HTTP binding route is gone
-    /// and the only sign-in is a credential LOGIN, which uses the same store
-    /// mechanics. The password borrow is used here and only here: it is
-    /// narrowed and hashed into the two compatibility digests inside this call,
-    /// and no reachable code path past this point can retain it. The stored row
-    /// holds the digests, the server address and the RTX account name — never
-    /// the password, never a digest in any response.
+    /// A test-only domain helper: it keeps the coordinator's bind, replace and
+    /// rollback mechanics exercisable against an explicit address, and a
+    /// production build does not compile it. The only runtime entrypoint that
+    /// writes a binding is the credential sign-in, which binds this process's
+    /// runtime RTX endpoint.
+    ///
+    /// The password borrow is used here and only here: it is narrowed and
+    /// hashed into the two compatibility digests inside this call, and no
+    /// reachable code path past this point can retain it. The stored row holds
+    /// the digests, the server address and the RTX account name — never the
+    /// password, never a digest in any response.
     ///
     /// The opaque dword of an existing binding for the same RTX account is
     /// reused; a binding to a different RTX account gets a fresh dword. The
@@ -3844,6 +3881,7 @@ impl AppState {
     /// [`ApiError::InvalidRequest`] for an invalid host, port, account or
     /// password shape; [`ApiError::Conflict`] when another web account already
     /// holds the RTX account; [`ApiError::Internal`] for backend failures.
+    #[cfg(test)]
     pub async fn bind_legacy(
         &self,
         user_id: &str,
@@ -3851,7 +3889,7 @@ impl AppState {
         server_port: u16,
         rtx_account: &str,
         password: &NarrowedPassword<'_>,
-    ) -> Result<LegacyBindingView, ApiError> {
+    ) -> Result<(), ApiError> {
         // Validate and derive before touching the coordinator: an invalid
         // request must not create a per-account coordinator entry.
         LegacyConfig::validate(server_host, server_port, rtx_account)
@@ -3874,14 +3912,7 @@ impl AppState {
                 .run_bind(account, host, server_port, rtx, digests)
                 .await
         });
-        Self::await_mutation(handle).await?;
-
-        Ok(LegacyBindingView {
-            server_host: server_host.to_string(),
-            server_port,
-            rtx_account: rtx_account.to_string(),
-            session_connected: self.gateway.is_connected(user_id).await,
-        })
+        Self::await_mutation(handle).await
     }
 
     /// Removes the web account's legacy binding and configuration.
@@ -3902,8 +3933,18 @@ impl AppState {
 
     /// The web account's legacy binding state, excluding every secret.
     ///
+    /// The address fields describe this process's runtime RTX endpoint, never
+    /// the address a stored row carries: a row written by an older server or by
+    /// a stale configuration must not be advertised as the effective upstream.
+    ///
     /// `Ok(None)` means the account has no binding; a backend failure is an
     /// error rather than a silent `None`.
+    ///
+    /// # Errors
+    ///
+    /// [`ApiError::Internal`] when the gateway could not be reconciled, and
+    /// [`ApiError::ProviderUnavailable`] when this process has no runtime RTX
+    /// endpoint.
     pub async fn legacy_binding_state(
         &self,
         user_id: &str,
@@ -3916,10 +3957,15 @@ impl AppState {
         let Some(config) = self.store.legacy_config(user_id).await? else {
             return Ok(None);
         };
+        let Some(endpoint) = self.config.rtx_endpoint.as_ref() else {
+            return Err(ApiError::ProviderUnavailable(
+                "this server has no configured RTX upstream".to_string(),
+            ));
+        };
         let session_connected = self.gateway.is_connected(user_id).await;
         Ok(Some(LegacyBindingView {
-            server_host: config.rtx_host,
-            server_port: config.rtx_port,
+            server_host: endpoint.host().to_string(),
+            server_port: endpoint.port(),
             rtx_account: config.rtx_account,
             session_connected,
         }))
@@ -4834,19 +4880,12 @@ fn derive_password_digests(password: &NarrowedPassword<'_>) -> Result<Credential
 /// Validates the inputs of a credential sign-in before anything is derived or
 /// written.
 ///
-/// The host, port and account rules are the legacy configuration's own; the
-/// account additionally must be addressable as a recipient (no NUL, no `;`).
-/// The password is ASCII-only and at most 16 characters for the same reason as
-/// a bind: this build has no code-page converter, and the legacy digest split
+/// The RTX server address is this process's runtime endpoint and is not an
+/// input. The account must be addressable as a recipient (no NUL, no `;`). The
+/// password is ASCII-only and at most 16 characters for the same reason as a
+/// bind: this build has no code-page converter, and the legacy digest split
 /// indexes a 16-byte window.
-fn validate_rtx_sign_in(
-    server_host: &str,
-    server_port: u16,
-    rtx_account: &str,
-    password: &str,
-) -> Result<(), ApiError> {
-    LegacyConfig::validate(server_host, server_port, rtx_account)
-        .map_err(legacy_config_api_error)?;
+fn validate_rtx_sign_in(rtx_account: &str, password: &str) -> Result<(), ApiError> {
     validate_recipient_name(rtx_account)
         .map_err(|error| ApiError::InvalidRequest(format!("invalid RTX account: {error}")))?;
     if password.is_empty() {
@@ -4869,6 +4908,7 @@ fn validate_rtx_sign_in(
 }
 
 /// Maps a configuration validation failure to its client-facing error.
+#[cfg(test)]
 fn legacy_config_api_error(error: StoreError) -> ApiError {
     match error {
         StoreError::InvalidLegacyConfig(detail) => ApiError::InvalidRequest(detail),
@@ -4901,7 +4941,20 @@ mod tests {
     use crate::store::{CommitGate, CommitMethod};
 
     fn state() -> AppState {
-        AppState::new(Config::default())
+        AppState::new(runtime_config())
+    }
+
+    /// The runtime endpoint a sign-in and a binding view are expected to use.
+    fn runtime_endpoint() -> RtxEndpoint {
+        RtxEndpoint::parse(Some("rtx.example"), Some("8000")).expect("test endpoint")
+    }
+
+    /// Configuration of a state that owns one authoritative RTX upstream.
+    fn runtime_config() -> Config {
+        Config {
+            rtx_endpoint: Some(runtime_endpoint()),
+            ..Config::default()
+        }
     }
 
     fn request(client_message_id: &str, recipient_id: &str, body: &str) -> SendMessageRequest {
@@ -5432,7 +5485,7 @@ mod tests {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Connected, false, false));
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -5457,11 +5510,7 @@ mod tests {
             .set_commit_handoff_pause_for_test(Arc::clone(&pause));
         let sign_in = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         within("the commit handoff pause", pause.reached.notified()).await;
         let pending = store.session_count().await.expect("session count");
@@ -5514,7 +5563,7 @@ mod tests {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Connected, false, false));
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -5538,11 +5587,7 @@ mod tests {
             .set_commit_handoff_pause_for_test(Arc::clone(&pause));
         let sign_in = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         within("the commit handoff pause", pause.reached.notified()).await;
         store.fail_next_session_deletes(1);
@@ -5580,7 +5625,7 @@ mod tests {
 
         // A restart reads the durable flag and stays signed out.
         let restarted =
-            AppState::with_store_and_components(Config::default(), store.clone(), gateway.clone());
+            AppState::with_store_and_components(runtime_config(), store.clone(), gateway.clone());
         let guard = restarted.binding_guard_for_test("alice").await;
         assert!(guard.suppressed, "a restart stays signed out");
     }
@@ -5593,7 +5638,7 @@ mod tests {
         gateway.release_sign_in();
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -5607,7 +5652,7 @@ mod tests {
             .await
             .expect("signed out");
         let response = state
-            .create_rtx_session("rtx.example", 8000, "alice", "pw")
+            .create_rtx_session("alice", "pw")
             .await
             .expect("the sign-in succeeds");
 
@@ -5645,7 +5690,7 @@ mod tests {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Connected, false, false));
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -5670,11 +5715,7 @@ mod tests {
             .set_commit_handoff_pause_for_test(Arc::clone(&pause));
         let sign_in = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         within("the commit handoff pause", pause.reached.notified()).await;
 
@@ -5737,7 +5778,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let state = AppState::with_store(Config::default(), store.clone());
+        let state = AppState::with_store(runtime_config(), store.clone());
         let mut events = state.events.subscribe();
 
         let outcome = state.logout_account("alice", cutoff).await.unwrap();
@@ -5767,7 +5808,7 @@ mod tests {
         gateway.release_sign_in();
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -5782,9 +5823,7 @@ mod tests {
             .expect("signed out");
         assert!(store.is_session_suppressed("alice").await.unwrap());
 
-        let result = state
-            .create_rtx_session("rtx.example", 8000, "alice", "pw")
-            .await;
+        let result = state.create_rtx_session("alice", "pw").await;
         assert!(result.is_err(), "the RTX server rejected the credential");
 
         assert!(
@@ -5794,7 +5833,7 @@ mod tests {
         // A restart rebuilds the coordinator from the durable flag; it must
         // read the account as signed out rather than reconnect it.
         let restarted =
-            AppState::with_store_and_components(Config::default(), store.clone(), gateway.clone());
+            AppState::with_store_and_components(runtime_config(), store.clone(), gateway.clone());
         let guard = restarted.binding_guard_for_test("alice").await;
         assert!(guard.suppressed, "a restart stays signed out");
     }
@@ -5807,7 +5846,7 @@ mod tests {
         gateway.release_sign_in();
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -5822,7 +5861,7 @@ mod tests {
             .expect("signed out");
 
         let response = state
-            .create_rtx_session("rtx.example", 8000, "alice", "pw")
+            .create_rtx_session("alice", "pw")
             .await
             .expect("the sign-in succeeds");
 
@@ -5855,7 +5894,7 @@ mod tests {
         gateway.release_sign_in();
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -5869,7 +5908,7 @@ mod tests {
             .await
             .expect("signed out");
         let response = state
-            .create_rtx_session("rtx.example", 8000, "alice", "pw")
+            .create_rtx_session("alice", "pw")
             .await
             .expect("the sign-in succeeds");
 
@@ -5916,7 +5955,7 @@ mod tests {
         gateway.release_sign_in();
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -5930,7 +5969,7 @@ mod tests {
             .await
             .expect("signed out");
         let response = state
-            .create_rtx_session("rtx.example", 8000, "alice", "pw")
+            .create_rtx_session("alice", "pw")
             .await
             .expect("the sign-in succeeds");
 
@@ -5993,7 +6032,7 @@ mod tests {
         let gateway = Arc::new(ReceiveGateway::new());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -6078,7 +6117,7 @@ mod tests {
         let gateway = Arc::new(ReceiveGateway::new());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -6211,7 +6250,7 @@ mod tests {
         let gateway = Arc::new(ReceiveGateway::new());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -6374,7 +6413,7 @@ mod tests {
         let gateway = Arc::new(ReceiveGateway::new());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -6424,7 +6463,7 @@ mod tests {
         let gateway = Arc::new(ReceiveGateway::new());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -6474,7 +6513,7 @@ mod tests {
         let gateway = Arc::new(ReceiveGateway::new());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -6524,7 +6563,7 @@ mod tests {
         let store = Arc::new(MemoryStore::new());
         let gateway = Arc::new(CountingGateway::new(GatewayOutcome::Accepted, false));
         let state =
-            AppState::with_store_and_components(Config::default(), store.clone(), gateway.clone());
+            AppState::with_store_and_components(runtime_config(), store.clone(), gateway.clone());
 
         // The dispatch succeeds; storing its result fails. The evidence must
         // already be durable, so the retry below is idempotent.
@@ -6569,7 +6608,7 @@ mod tests {
         let store = Arc::new(MemoryStore::new());
         let gateway = Arc::new(CountingGateway::new(GatewayOutcome::Accepted, true));
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -6630,7 +6669,7 @@ mod tests {
     async fn a_cancelled_waiter_leaves_no_stuck_send_lock() {
         let gateway = Arc::new(CountingGateway::new(GatewayOutcome::Accepted, true));
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             Arc::new(MemoryStore::new()),
             gateway.clone(),
         ));
@@ -6685,7 +6724,7 @@ mod tests {
     async fn message_capacity_is_rejected_not_evicted() {
         let state = AppState::new(Config {
             message_capacity: 1,
-            ..Config::default()
+            ..runtime_config()
         });
         state
             .accept_message_for_account("alice", request(UUID_A, "bob", "one"))
@@ -7380,10 +7419,7 @@ mod tests {
     #[tokio::test]
     async fn rebind_c_b_c_retires_each_change_and_ends_at_the_last_binding() {
         let gateway = Arc::new(RecordingGateway::default());
-        let state = Arc::new(AppState::with_components(
-            Config::default(),
-            gateway.clone(),
-        ));
+        let state = Arc::new(AppState::with_components(runtime_config(), gateway.clone()));
         let now = OffsetDateTime::now_utc();
         state
             .store
@@ -7449,10 +7485,7 @@ mod tests {
     #[tokio::test]
     async fn a_bind_and_unbind_hold_the_account_lock() {
         let gateway = Arc::new(RecordingGateway::default());
-        let state = Arc::new(AppState::with_components(
-            Config::default(),
-            gateway.clone(),
-        ));
+        let state = Arc::new(AppState::with_components(runtime_config(), gateway.clone()));
         let now = OffsetDateTime::now_utc();
         state
             .store
@@ -7545,10 +7578,7 @@ mod tests {
     #[tokio::test]
     async fn a_failed_login_transaction_serializes_with_a_concurrent_bind() {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Rejected, false, false));
-        let state = Arc::new(AppState::with_components(
-            Config::default(),
-            gateway.clone(),
-        ));
+        let state = Arc::new(AppState::with_components(runtime_config(), gateway.clone()));
         let now = OffsetDateTime::now_utc();
         state
             .store
@@ -7558,11 +7588,7 @@ mod tests {
 
         let sign_in = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         wait_until(|| {
             gateway
@@ -7641,10 +7667,7 @@ mod tests {
     #[tokio::test]
     async fn a_cancelled_bind_is_completed_by_the_detached_supervisor() {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Unavailable, true, false));
-        let state = Arc::new(AppState::with_components(
-            Config::default(),
-            gateway.clone(),
-        ));
+        let state = Arc::new(AppState::with_components(runtime_config(), gateway.clone()));
         let now = OffsetDateTime::now_utc();
         state
             .store
@@ -7721,10 +7744,7 @@ mod tests {
     #[tokio::test]
     async fn a_cancelled_unbind_is_completed_by_the_detached_supervisor() {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Unavailable, false, true));
-        let state = Arc::new(AppState::with_components(
-            Config::default(),
-            gateway.clone(),
-        ));
+        let state = Arc::new(AppState::with_components(runtime_config(), gateway.clone()));
         let now = OffsetDateTime::now_utc();
         state
             .store
@@ -7797,7 +7817,7 @@ mod tests {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Unavailable, false, false));
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -7854,7 +7874,7 @@ mod tests {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Unavailable, false, false));
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -7909,7 +7929,7 @@ mod tests {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Rejected, false, false));
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -7925,11 +7945,7 @@ mod tests {
 
         let sign_in = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         // Let the LOGIN be rejected at once so the attempt reaches its rollback;
         // the rollback's delete is what the gate pauses.
@@ -7965,10 +7981,7 @@ mod tests {
     #[tokio::test]
     async fn a_cancelled_sign_in_rolls_back_before_a_concurrent_mutation() {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Rejected, false, false));
-        let state = Arc::new(AppState::with_components(
-            Config::default(),
-            gateway.clone(),
-        ));
+        let state = Arc::new(AppState::with_components(runtime_config(), gateway.clone()));
         let now = OffsetDateTime::now_utc();
         state
             .store
@@ -7986,11 +7999,7 @@ mod tests {
 
         let sign_in = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         wait_until(|| {
             gateway
@@ -8048,7 +8057,7 @@ mod tests {
         let gateway = Arc::new(RecordingGateway::default());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -8096,7 +8105,7 @@ mod tests {
         let gateway = Arc::new(RecordingGateway::default());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -8165,7 +8174,7 @@ mod tests {
         let gateway = Arc::new(RecordingGateway::default());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -8241,10 +8250,7 @@ mod tests {
     #[tokio::test]
     async fn a_reconciliation_past_the_request_window_reports_failure_then_recovers() {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Unavailable, true, false));
-        let state = Arc::new(AppState::with_components(
-            Config::default(),
-            gateway.clone(),
-        ));
+        let state = Arc::new(AppState::with_components(runtime_config(), gateway.clone()));
         state
             .store
             .upsert_account("alice", "alice", Realm::Rtx, OffsetDateTime::now_utc())
@@ -8299,7 +8305,7 @@ mod tests {
     /// hard-bounded even under heavy use.
     #[tokio::test]
     async fn invalid_accounts_do_not_grow_the_coordinator() {
-        let state = AppState::new(Config::default());
+        let state = AppState::new(runtime_config());
         let password = NarrowedPassword {
             bytes: b"pw",
             wide_count: 2,
@@ -8335,7 +8341,7 @@ mod tests {
         let gateway = Arc::new(RecordingGateway::default());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -8391,7 +8397,7 @@ mod tests {
     /// A burst above the in-flight owner budget is rejected before spawning.
     #[tokio::test]
     async fn a_request_burst_above_the_inflight_budget_is_rejected() {
-        let state = Arc::new(AppState::new(Config::default()));
+        let state = Arc::new(AppState::new(runtime_config()));
         let mut permits = Vec::new();
         for _ in 0..MAX_INFLIGHT_MUTATIONS {
             permits.push(state.binding.try_reserve().expect("reserve"));
@@ -8417,7 +8423,7 @@ mod tests {
     /// overload instead of splitting a lock or growing without bound.
     #[tokio::test]
     async fn a_full_coordinator_with_unresolved_state_reports_overload() {
-        let state = AppState::new(Config::default());
+        let state = AppState::new(runtime_config());
         for index in 0..MAX_BINDING_ACCOUNTS {
             let binding = state
                 .binding
@@ -8441,7 +8447,7 @@ mod tests {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Connected, false, false));
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -8463,11 +8469,7 @@ mod tests {
         store.set_commit_gate(Some(gate));
         let sign_in = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8001, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         reached.changed().await.expect("temporary write reached");
         assert_eq!(
@@ -8505,7 +8507,62 @@ mod tests {
             .await
             .expect("settled binding state")
             .expect("prior binding visible");
-        assert_eq!(view.server_host, "old.example");
+        assert_eq!(
+            view.server_host,
+            runtime_endpoint().host(),
+            "the view reports this process's runtime endpoint, not the stored row"
+        );
+        assert_eq!(view.rtx_account, "acct-old");
+    }
+
+    /// A credential sign-in binds this process's runtime endpoint: a stored row
+    /// that carries another address neither survives the sign-in nor reaches
+    /// the binding view.
+    #[tokio::test]
+    async fn a_sign_in_binds_the_runtime_endpoint_and_a_stale_row_cannot_move_it() {
+        let gateway = Arc::new(GateGateway::new(LoginOutcome::Connected, false, false));
+        gateway.release_sign_in();
+        let store = Arc::new(MemoryStore::new());
+        let state =
+            AppState::with_store_and_components(runtime_config(), store.clone(), gateway.clone());
+        let now = OffsetDateTime::now_utc();
+        store
+            .upsert_account("alice", "alice", Realm::Rtx, now)
+            .await
+            .expect("upsert alice");
+        store
+            .bind_legacy(
+                "alice",
+                LegacyBinding::new([1; 16], Some([1; 16]), Some(7)),
+                LegacyConfig {
+                    rtx_host: "stale.example".to_string(),
+                    rtx_port: 9999,
+                    rtx_account: "alice".to_string(),
+                },
+                now,
+            )
+            .await
+            .expect("write the stale binding");
+
+        state
+            .create_rtx_session("alice", "pw")
+            .await
+            .expect("the sign-in succeeds");
+
+        let config = store
+            .legacy_config("alice")
+            .await
+            .expect("read config")
+            .expect("the sign-in wrote a binding");
+        assert_eq!(config.rtx_host, runtime_endpoint().host());
+        assert_eq!(config.rtx_port, runtime_endpoint().port());
+        let view = state
+            .legacy_binding_state("alice")
+            .await
+            .expect("settled binding state")
+            .expect("binding present");
+        assert_eq!(view.server_host, runtime_endpoint().host());
+        assert_eq!(view.server_port, runtime_endpoint().port());
     }
 
     /// A later mutation queued behind a cancelled sign-in's transaction runs
@@ -8515,7 +8572,7 @@ mod tests {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Connected, false, false));
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -8536,11 +8593,7 @@ mod tests {
         store.set_commit_gate(Some(gate));
         let sign_in = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8001, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         reached.changed().await.expect("temporary write reached");
 
@@ -8590,7 +8643,7 @@ mod tests {
     async fn a_rejected_sign_in_handoff_rolls_back_the_committed_binding() {
         let config = Config {
             session_capacity: 0,
-            ..Config::default()
+            ..runtime_config()
         };
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Connected, false, false));
         let state = Arc::new(AppState::with_components(config, gateway.clone()));
@@ -8610,11 +8663,7 @@ mod tests {
 
         let sign_in = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8001, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         wait_until(|| {
             gateway
@@ -8654,7 +8703,7 @@ mod tests {
         let gateway = Arc::new(RecordingGateway::default());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -8724,10 +8773,7 @@ mod tests {
     #[tokio::test]
     async fn a_concurrent_unbind_cannot_run_before_the_session_is_issued() {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Connected, true, false));
-        let state = Arc::new(AppState::with_components(
-            Config::default(),
-            gateway.clone(),
-        ));
+        let state = Arc::new(AppState::with_components(runtime_config(), gateway.clone()));
         state
             .store
             .upsert_account("alice", "alice", Realm::Rtx, OffsetDateTime::now_utc())
@@ -8736,11 +8782,7 @@ mod tests {
 
         let sign_in = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         wait_until(|| {
             gateway
@@ -8788,7 +8830,7 @@ mod tests {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Connected, false, false));
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -8807,11 +8849,7 @@ mod tests {
 
         let sign_in = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         wait_until(|| {
             gateway
@@ -8861,7 +8899,7 @@ mod tests {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Connected, false, false));
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -8875,11 +8913,7 @@ mod tests {
         store.set_commit_gate(Some(gate));
         let sign_in = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         reached.changed().await.expect("session insert reached");
         sign_in.abort();
@@ -8916,7 +8950,7 @@ mod tests {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Connected, false, false));
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -8930,11 +8964,7 @@ mod tests {
         store.set_commit_gate(Some(gate));
         let sign_in = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         reached.changed().await.expect("enrollment reached");
         sign_in.abort();
@@ -8971,7 +9001,7 @@ mod tests {
         let gateway = Arc::new(RecordingGateway::default());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -9017,7 +9047,11 @@ mod tests {
             .await
             .expect("the recovery owner lifts the gate without another mutation")
             .expect("binding present");
-        assert_eq!(view.server_host, "x.example");
+        assert_eq!(
+            view.server_host,
+            runtime_endpoint().host(),
+            "the view reports this process's runtime endpoint, not the stored row"
+        );
         assert!(
             gateway
                 .retirements
@@ -9034,7 +9068,7 @@ mod tests {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Connected, false, false));
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -9048,11 +9082,7 @@ mod tests {
         store.set_commit_gate(Some(gate));
         let first = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         reached
             .changed()
@@ -9065,11 +9095,7 @@ mod tests {
         // The second sign-in runs while the first issuance is still parked.
         let second = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         let second = second
             .await
@@ -9109,7 +9135,7 @@ mod tests {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Connected, true, false));
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -9142,11 +9168,7 @@ mod tests {
 
         let sign_in = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         wait_until(|| {
             gateway
@@ -9190,10 +9212,7 @@ mod tests {
     #[tokio::test]
     async fn a_cancelled_quiesce_still_finishes_the_gateway_teardown() {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Unavailable, false, true));
-        let state = Arc::new(AppState::with_components(
-            Config::default(),
-            gateway.clone(),
-        ));
+        let state = Arc::new(AppState::with_components(runtime_config(), gateway.clone()));
         let caller = {
             let state = Arc::clone(&state);
             tokio::spawn(async move {
@@ -9228,7 +9247,7 @@ mod tests {
         let gateway = Arc::new(RecordingGateway::default());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -9287,7 +9306,7 @@ mod tests {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Connected, false, false));
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -9306,11 +9325,7 @@ mod tests {
             .set_commit_handoff_pause_for_test(Arc::clone(&pause));
         let sign_in = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         within("the commit pause", pause.reached.notified()).await;
         sign_in.abort();
@@ -9345,7 +9360,7 @@ mod tests {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Unavailable, false, true));
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -9414,7 +9429,7 @@ mod tests {
     async fn a_stalled_issuance_slot_shortage_is_an_explicit_overload() {
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             Arc::new(GateGateway::new(LoginOutcome::Connected, false, false)),
         ));
@@ -9428,9 +9443,7 @@ mod tests {
             held.push(state.binding.try_reserve().expect("reserve all but one"));
         }
         assert!(matches!(
-            state
-                .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                .await,
+            state.create_rtx_session("alice", "pw").await,
             Err(ApiError::CapacityExceeded(_))
         ));
         assert_eq!(
@@ -9456,7 +9469,7 @@ mod tests {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Connected, false, true));
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -9495,11 +9508,7 @@ mod tests {
 
         let sign_in = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(
@@ -9526,7 +9535,7 @@ mod tests {
         let gateway = Arc::new(GateGateway::new(LoginOutcome::Connected, false, false));
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -9547,11 +9556,7 @@ mod tests {
         // A commits, then its caller is cancelled before consuming the result.
         let first = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         within("the commit pause", pause.reached.notified()).await;
         first.abort();
@@ -9560,11 +9565,7 @@ mod tests {
         // B queues behind A's lifecycle: it cannot issue while A is deciding.
         let second = {
             let state = Arc::clone(&state);
-            tokio::spawn(async move {
-                state
-                    .create_rtx_session("rtx.example", 8000, "alice", "pw")
-                    .await
-            })
+            tokio::spawn(async move { state.create_rtx_session("alice", "pw").await })
         };
         pause.release.notify_one();
         within("the second sign-in", second)
@@ -9590,7 +9591,7 @@ mod tests {
         gateway.pause_receive_at(0);
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -9676,7 +9677,7 @@ mod tests {
         gateway.pause_receive_at(1);
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -9740,7 +9741,7 @@ mod tests {
         let gateway = Arc::new(ReceiveGateway::new());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -9811,7 +9812,7 @@ mod tests {
         let gateway = Arc::new(ReceiveGateway::new());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -9881,7 +9882,7 @@ mod tests {
         gateway.pause_stale_at(1);
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -9966,7 +9967,7 @@ mod tests {
         let gateway = Arc::new(ReceiveGateway::new());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -10058,7 +10059,7 @@ mod tests {
         let gateway = Arc::new(ReceiveGateway::new());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -10123,7 +10124,7 @@ mod tests {
         let gateway = Arc::new(ReceiveGateway::new());
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway.clone(),
         ));
@@ -10303,7 +10304,7 @@ mod tests {
     async fn directory_state(gateway: Arc<DirectoryGateway>) -> Arc<AppState> {
         let store = Arc::new(MemoryStore::new());
         let state = Arc::new(AppState::with_store_and_components(
-            Config::default(),
+            runtime_config(),
             store.clone(),
             gateway,
         ));
@@ -10580,7 +10581,7 @@ mod tests {
             .await
             .expect("the logout applies");
         let response = state
-            .create_rtx_session("rtx.example", 8000, "alice", "pw")
+            .create_rtx_session("alice", "pw")
             .await
             .expect("the sign-in succeeds");
         state
@@ -10804,7 +10805,7 @@ mod tests {
         let gateway = Arc::new(DirectoryGateway::new(false));
         let state = directory_state(gateway.clone()).await;
         let response = state
-            .create_rtx_session("rtx.example", 8000, "alice", "pw")
+            .create_rtx_session("alice", "pw")
             .await
             .expect("the sign-in succeeds");
         assert_eq!(
@@ -10832,7 +10833,7 @@ mod tests {
         gateway.disconnect();
         let state = directory_state(gateway.clone()).await;
         let response = state
-            .create_rtx_session("rtx.example", 8000, "alice", "pw")
+            .create_rtx_session("alice", "pw")
             .await
             .expect("the sign-in succeeds");
         state

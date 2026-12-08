@@ -31,15 +31,14 @@ accepts them; see the limits at the end.
 ## 2. Sign-in and session lifecycle
 
 The entry point is `POST /v1/sessions` with
-`{"user_id": "<RTX account>", "server_host": "...", "server_port": 8000,
-"password": "..."}`. All four fields are required.
+`{"user_id": "<RTX account>", "password": "..."}`. Both fields are required;
+the upstream is the RTX host and port configured for the server process.
 
 Order (`AppState::create_rtx_session`):
 
-1. Validate input: non-empty host that is not a URL, port `1..=65535`,
-   non-empty bounded account without NUL or `;`, and a non-empty ASCII
-   password of at most 16 characters. Any failure is `400` with no digest, row
-   or connection.
+1. Validate input: non-empty bounded account without NUL or `;`, and a
+   non-empty ASCII password of at most 16 characters. Any failure is `400`
+   with no digest, row or connection.
 2. Derive the two digests inside this call only.
 3. Write `legacy_config` and `legacy_binding` through the existing binding
    mechanism, preserving one RTX account per web account and atomic
@@ -69,11 +68,10 @@ Consequences worth stating:
 Client behaviour:
 
 - The login form asks only for the RTX account and password. The RTX host and
-  port come from build-time Vite configuration in
-  `apps/desktop/src/rtxDefaults.ts`: `MODERN_RTX_HOST` is required for
-  real-server sign-in, and `MODERN_RTX_PORT` defaults to `8000`. A missing
-  or invalid host disables sign-in with a configuration error; these values are
-  not editable login controls. The client connects to its configured backend.
+  port are configured on the server process through `MODERN_RTX_HOST` and
+  `MODERN_RTX_PORT`; they are not build-time Vite configuration and not
+  editable login controls. The client connects to its configured backend and
+  sends no upstream address.
 - After login the browser stores the token, the server-returned identity and
   the expiry in `localStorage` (`modern-rtx.session.v1`); the RTX account name
   is kept separately (`modern-rtx.rtx-account.v1`) for prefill. On startup the

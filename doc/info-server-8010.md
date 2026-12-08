@@ -106,9 +106,9 @@ shape:
   strings. `ProtoVersion` may be absent; the three version numbers are kept as
   opaque text.
 - The reply's `InfoSvrIP` may be unusable for a real download (for example a
-  loopback value). The implementation uses the fixed RTX host and accepts only
-  `InfoSvrPort = 8010`, so remote metadata cannot redirect the download to
-  another address or port.
+  loopback value). The implementation uses the server's runtime-configured RTX
+  host and accepts only `InfoSvrPort = 8010`, so remote metadata cannot redirect
+  the download to another address or port.
 
 ## 7. `UserList` document
 
@@ -159,8 +159,8 @@ a module response; the server does not deliver chat in that frame.
 
 - Download uses the same envelope, handshake, `BQQZIP` and bounded-fragment
   logic as 8015; the caller supplies host and port, the protocol layer does not
-  hard-code them, and the 8010 path accepts only the fixed RTX host with
-  `InfoSvrPort = 8010`.
+  hard-code them, and the 8010 path accepts only the server's
+  runtime-configured RTX host with `InfoSvrPort = 8010`.
 - The `VISITINFO` reply is claimed by a dedicated waiter before the chat parser,
   using only self-verifiable fields: the module name appears twice, the
   compile-time GUID, the `Command` echo, `Result = 0`, the reply account equals

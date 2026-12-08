@@ -105,8 +105,6 @@ describe('ChatService RTX sign-in', () => {
       adapterRejecting(new ApiError(401, 'unauthorized', 'server text')),
     )
     await service.loginWithRtx('account-a', {
-      serverHost: '127.0.0.1',
-      serverPort: 8000,
       password: 'synthetic-pw',
     })
     expect(service.getSnapshot().error).toMatch(/拒绝了这个 RTX 账号或口令/)
@@ -130,8 +128,6 @@ describe('ChatService RTX sign-in', () => {
       }),
     )
     await service.loginWithRtx('account-a', {
-      serverHost: '127.0.0.1',
-      serverPort: 8000,
       password: 'synthetic-pw',
     })
     expect(service.getSnapshot().signedIn).toBe(true)

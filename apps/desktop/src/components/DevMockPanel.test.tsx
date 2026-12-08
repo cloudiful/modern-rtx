@@ -67,8 +67,6 @@ describe('DevMockPanel', () => {
     fireEvent.click(screen.getByTestId('dev-signin-button'))
 
     expect(login).toHaveBeenCalledWith('dev-bob', {
-      serverHost: '127.0.0.1',
-      serverPort: 0,
       password: 'dev-mock-sentinel',
     })
   })

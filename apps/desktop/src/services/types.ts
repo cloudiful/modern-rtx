@@ -67,8 +67,6 @@ export interface SessionInfo {
 
 /** RTX credentials carried only in the sign-in request body. */
 export interface RtxCredentials {
-  serverHost: string
-  serverPort: number
   password: string
 }
 
@@ -77,7 +75,7 @@ export interface ConnectOptions {
   endpoint: string
   userId: string
   /**
-   * The RTX server address and password, carried in the JSON body only.
+   * The RTX password, carried in the JSON body only.
    */
   credentials: RtxCredentials
 }

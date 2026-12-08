@@ -182,6 +182,7 @@ use crate::attachment_send::{
     AttachmentSendError, AttachmentSendParams, MAX_IPV4_ADDRESS_TEXT_UNITS, SentAttachment,
     max_upload_sent_bytes, max_upload_sent_frames, send_attachment,
 };
+use crate::rtx_endpoint::RtxEndpoint;
 use crate::store::{LegacyBinding, LegacyConfig, Store};
 
 /// Wire byte `+0` of every observed outbound `0x0c00` frame.
@@ -2312,6 +2313,11 @@ enum BodyParseFailure {
 struct Inner {
     store: Arc<dyn Store>,
     limits: LiveGatewayLimits,
+    /// The one authoritative RTX upstream of this process.
+    ///
+    /// Every connection, reconnect and session match goes through it, so a
+    /// persisted address row can never select another server.
+    endpoint: RtxEndpoint,
     slots: Mutex<HashMap<String, Arc<AccountSlot>>>,
     next_key_seed: AtomicU32,
     next_send_id: AtomicU64,
@@ -3252,13 +3258,16 @@ pub struct LiveLegacyGateway {
 }
 
 impl LiveLegacyGateway {
-    /// Builds a live gateway over the durable store.
-    pub fn new(store: Arc<dyn Store>) -> Self {
-        Self::with_limits(store, LiveGatewayLimits::default())
-    }
-
-    /// Builds a live gateway with explicit transport budgets (tests).
-    pub fn with_limits(store: Arc<dyn Store>, limits: LiveGatewayLimits) -> Self {
+    /// Builds a live gateway over the durable store for one runtime endpoint.
+    ///
+    /// The endpoint is the only address this gateway ever resolves, connects
+    /// to or matches a session against; a stored address row is never consulted
+    /// for the target.
+    pub fn with_endpoint(
+        store: Arc<dyn Store>,
+        limits: LiveGatewayLimits,
+        endpoint: RtxEndpoint,
+    ) -> Self {
         let image_coord = Arc::new(ImageCoordinator {
             store: Arc::clone(&store),
             connect_timeout: limits.connect_timeout,
@@ -3271,6 +3280,7 @@ impl LiveLegacyGateway {
             inner: Arc::new(Inner {
                 store,
                 limits,
+                endpoint,
                 slots: Mutex::new(HashMap::new()),
                 next_key_seed: AtomicU32::new(0),
                 next_send_id: AtomicU64::new(1),
@@ -4970,6 +4980,20 @@ fn finish_expiry(session: &LiveSession, epoch: u64) {
 }
 
 impl Inner {
+    /// The stored configuration with this process's runtime endpoint applied.
+    ///
+    /// The RTX account stays what the store holds; the address always comes
+    /// from the runtime endpoint. A stale row, a row written by an older server
+    /// or a row any client influenced can therefore never move a connection,
+    /// a reconnect or a session match to another server.
+    fn effective_config(&self, stored: LegacyConfig) -> LegacyConfig {
+        LegacyConfig {
+            rtx_host: self.endpoint.host().to_string(),
+            rtx_port: self.endpoint.port(),
+            rtx_account: stored.rtx_account,
+        }
+    }
+
     /// Takes the one global offline collector for a pull.
     ///
     /// Returns `None` when another account's pull still owns it. The guard is
@@ -5098,7 +5122,7 @@ impl Inner {
             return None;
         }
         let config = match self.store.legacy_config(user_id).await {
-            Ok(Some(config)) => config,
+            Ok(Some(config)) => self.effective_config(config),
             _ => return None,
         };
         session.matches(&config).then_some(session)
@@ -5596,9 +5620,10 @@ impl Inner {
             return Err(SessionFailure::Unreachable);
         }
         // One consistent snapshot: a config from one bind must never be paired
-        // with a credential binding from another.
+        // with a credential binding from another. The address comes from the
+        // runtime endpoint, never from the stored row.
         let (config, binding) = match self.store.legacy_binding_and_config(user_id).await {
-            Ok(Some((config, Some(binding)))) => (config, binding),
+            Ok(Some((config, Some(binding)))) => (self.effective_config(config), binding),
             Ok(_) => return Err(SessionFailure::Unavailable),
             Err(error) => {
                 warn!(%error, "legacy gateway could not read the account binding");
@@ -5667,7 +5692,7 @@ impl Inner {
         // session then points at the old server and is discarded.
         let (current_config, current_binding) =
             match self.store.legacy_binding_and_config(user_id).await {
-                Ok(Some((config, Some(binding)))) => (config, binding),
+                Ok(Some((config, Some(binding)))) => (self.effective_config(config), binding),
                 _ => return Err(SessionFailure::Unavailable),
             };
         if !session.serves(&current_config, &current_binding) {
@@ -5747,13 +5772,13 @@ impl Inner {
     /// bare (`::1`) or in brackets (`[::1]`). A hostname is resolved with the
     /// system resolver under the connect deadline.
     ///
-    /// # A bound account can make the server open a connection anywhere
+    /// # The target is the operator's runtime endpoint
     ///
-    /// The host is user-supplied, so a bound account can point the server at
-    /// an arbitrary intranet `host:port` — an SSRF-shaped risk that is
-    /// inherent to a user-configurable server, not to this resolver. The
-    /// address is never fetched from a URL and the port is never taken from
-    /// the host, so the reachable surface is exactly one TCP connect.
+    /// The host and port come from this process's validated runtime
+    /// configuration, never from a client or from a stored binding row, so no
+    /// account can point the server at another address. The address is never
+    /// fetched from a URL and the port is never taken from the host, so the
+    /// reachable surface is exactly one TCP connect.
     async fn resolve(&self, host: &str, port: u16) -> Result<Vec<SocketAddr>, ResolveFailure> {
         resolve_host(host, port, self.limits.connect_timeout).await
     }
@@ -7589,13 +7614,15 @@ impl Inner {
     /// concurrent send that established it keeps its reader.
     async fn rebind_binding(self: &Arc<Self>, account: &str) {
         // One consistent snapshot of the stored identity, never a config from
-        // one bind paired with a binding from another.
+        // one bind paired with a binding from another. The address is this
+        // process's runtime endpoint, never the stored row.
         let stored = self
             .store
             .legacy_binding_and_config(account)
             .await
             .ok()
-            .flatten();
+            .flatten()
+            .map(|(config, binding)| (self.effective_config(config), binding));
         let slot = self.slot(account).await;
         let (runner, closing, retiring) = {
             // The generation bump, the adoption decision and re-labelling all
@@ -10425,6 +10452,7 @@ mod tests {
         Inner {
             store: Arc::new(crate::store::MemoryStore::new()),
             limits: LiveGatewayLimits::default(),
+            endpoint: RtxEndpoint::parse(Some("127.0.0.1"), Some("8000")).expect("test endpoint"),
             slots: Mutex::new(HashMap::new()),
             next_key_seed: AtomicU32::new(0),
             next_send_id: AtomicU64::new(1),
@@ -15678,6 +15706,48 @@ Title=\"&lt;图片: a.png&gt;\" MsgID=\"{{THREAD}}\"/>",
         let state = slot.state.lock().await;
         assert!(state.session.is_none(), "the replaced session is removed");
         assert_eq!(state.generation, 1);
+    }
+
+    /// A stored address row can never move the gateway's target: the effective
+    /// configuration and the session match use this process's runtime endpoint.
+    #[tokio::test]
+    async fn a_stale_stored_address_cannot_move_the_effective_endpoint_or_the_match() {
+        let inner = Arc::new(resolver_inner());
+        let stale = LegacyConfig {
+            rtx_host: "stale.example".to_string(),
+            rtx_port: 9999,
+            rtx_account: "fixture-account".to_string(),
+        };
+        let effective = inner.effective_config(stale.clone());
+        assert_eq!(effective.rtx_host, "127.0.0.1");
+        assert_eq!(effective.rtx_port, 8000);
+        assert_eq!(effective.rtx_account, stale.rtx_account);
+
+        // The match a probe and a directory download ride is taken against the
+        // effective endpoint, so a stale row cannot retire the live session.
+        let binding = fixture_binding(1);
+        store_legacy_binding(&inner, "acct", stale, binding).await;
+        let (session, _peer) = live_session_fixture_full(
+            "127.0.0.1",
+            8000,
+            "fixture-account",
+            binding,
+            0,
+            test_transport(),
+            false,
+            None,
+            0,
+        )
+        .await;
+        {
+            let slot = inner.slot("acct").await;
+            slot.state.lock().await.session = Some(Arc::clone(&session));
+        }
+        assert!(
+            inner.live_session("acct").await.is_some(),
+            "the runtime endpoint, not the stored row, decides the match"
+        );
+        session.mark_dead();
     }
 
     /// A session already serving the stored binding is adopted into the new

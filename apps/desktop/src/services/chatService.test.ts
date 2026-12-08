@@ -186,8 +186,6 @@ function serviceWith(fake: FakeControls): ChatService {
 }
 
 const CREDENTIALS = {
-  serverHost: '192.0.2.10',
-  serverPort: 8000,
   password: 'synthetic-pw',
 }
 

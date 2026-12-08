@@ -8,12 +8,4 @@ interface ImportMetaEnv {
    * Not a secret.
    */
   readonly VITE_DEMO_LAN_ORIGIN?: string
-  /**
-   * RTX server host for this deployment. Required for real-server mode: a
-   * missing or malformed value leaves the build without a host, and sign-in
-   * stays disabled. Not a secret.
-   */
-  readonly MODERN_RTX_HOST?: string
-  /** Fixed RTX server port for this deployment. Not a secret. */
-  readonly MODERN_RTX_PORT?: string
 }
