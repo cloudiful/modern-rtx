@@ -26,11 +26,11 @@ modern-rtx-protocol = { path = "crates/modern-rtx-protocol" }
 axum = { version = "0.8.9", features = ["ws", "macros"] }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "net", "sync", "time", "signal", "fs", "io-util"] }
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 utoipa = { version = "6.0.0", features = ["axum_extras", "uuid", "time"] }
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 time = { version = "0.3.55", features = ["serde", "formatting", "parsing", "macros"] }
-sha2 = "0.11.2"
+sha2 = "0.11"
 base64 = "0.23.1"
 thiserror = "2.0.21"
 async-trait = "0.1.92"
