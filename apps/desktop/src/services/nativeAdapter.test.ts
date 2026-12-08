@@ -59,8 +59,6 @@ const SESSION_BODY = {
 }
 
 const CREDENTIALS = {
-  serverHost: 'rtx.example',
-  serverPort: 8000,
   password: 'synthetic-pw',
 }
 
@@ -287,7 +285,7 @@ describe('nativeAdapter', () => {
     expect(localStorage.getItem(SESSION_STORAGE_KEY)).toBeNull()
   })
 
-  it('sends the RTX address and password only in the JSON body', async () => {
+  it('sends the RTX password only in the JSON body', async () => {
     const fetchImpl = vi.fn(async () =>
       jsonResponse({ ...SESSION_BODY, session_connected: true }),
     )
@@ -299,8 +297,6 @@ describe('nativeAdapter', () => {
       endpoint: 'http://127.0.0.1:8787',
       userId: 'account-a',
       credentials: {
-        serverHost: 'rtx.example',
-        serverPort: 8000,
         password: 'synthetic-pw',
       },
     })
@@ -308,7 +304,6 @@ describe('nativeAdapter', () => {
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('http://127.0.0.1:8787/v1/sessions')
     expect(url).not.toContain('synthetic-pw')
-    expect(url).not.toContain('rtx.example')
     const headers = new Headers(init.headers)
     expect(headers.get('authorization')).toBeNull()
     for (const value of headers.values()) {
@@ -316,8 +311,6 @@ describe('nativeAdapter', () => {
     }
     expect(JSON.parse(String(init.body))).toEqual({
       user_id: 'account-a',
-      server_host: 'rtx.example',
-      server_port: 8000,
       password: 'synthetic-pw',
     })
     expect(session.sessionConnected).toBe(true)

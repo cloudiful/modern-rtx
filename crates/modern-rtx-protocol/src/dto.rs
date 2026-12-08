@@ -126,10 +126,10 @@ pub struct User {
 
 /// Request body of `POST /v1/sessions`.
 ///
-/// A sign-in is always a real RTX sign-in: the account name, the RTX server
-/// address and the password are all required. A request that omits any of them
-/// is rejected with a `400` that names the missing fields, before any
-/// connection is attempted.
+/// A sign-in is always a real RTX sign-in: the account name and the password are
+/// both required, and the RTX server address comes from the server's own runtime
+/// configuration. A request that omits either of them is rejected with a `400`
+/// that names the missing fields, before any connection is attempted.
 ///
 /// The `Debug` implementation is written by hand and never prints the
 /// password: a derived `Debug` would make an incidental `{:?}` in a log line
@@ -141,14 +141,6 @@ pub struct CreateSessionRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(required = true, nullable = false)]
     pub user_id: Option<String>,
-    /// RTX server host: a bare hostname or IP literal, never a URL.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(required = true, nullable = false)]
-    pub server_host: Option<String>,
-    /// RTX server TCP port.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schema(required = true, nullable = false)]
-    pub server_port: Option<u16>,
     /// The RTX password.
     ///
     /// It must be **ASCII-only** and at most **16 characters** for the same
@@ -171,8 +163,6 @@ impl core::fmt::Debug for CreateSessionRequest {
         formatter
             .debug_struct("CreateSessionRequest")
             .field("user_id", &self.user_id)
-            .field("server_host", &self.server_host)
-            .field("server_port", &self.server_port)
             .field(
                 "password",
                 &match self.password {
@@ -936,38 +926,44 @@ mod tests {
 
     #[test]
     fn session_request_accepts_credentials_and_rejects_unknown_fields() {
-        let request: CreateSessionRequest = serde_json::from_str(
-            r#"{"user_id":"alice","server_host":"rtx.example","server_port":8000,"password":"pw"}"#,
-        )
-        .unwrap();
+        let request: CreateSessionRequest =
+            serde_json::from_str(r#"{"user_id":"alice","password":"pw"}"#).unwrap();
         assert_eq!(request.user_id.as_deref(), Some("alice"));
-        assert_eq!(request.server_host.as_deref(), Some("rtx.example"));
-        assert_eq!(request.server_port, Some(8000));
         assert_eq!(request.password.as_deref(), Some("pw"));
         let empty: CreateSessionRequest = serde_json::from_str("{}").unwrap();
         assert_eq!(empty.user_id, None);
         assert_eq!(empty.password, None);
         assert!(
             serde_json::from_str::<CreateSessionRequest>(
-                r#"{"user_id":"alice","server_host":"rtx.example","server_port":8000,"password":"hunter2","owner":"eve"}"#
+                r#"{"user_id":"alice","password":"hunter2","owner":"eve"}"#
             )
             .is_err()
         );
         assert!(
             serde_json::from_str::<CreateSessionRequest>(
-                r#"{"user_id":"alice","provider":"rtx","server_host":"rtx.example","server_port":8000,"password":"hunter2"}"#
+                r#"{"user_id":"alice","provider":"rtx","password":"hunter2"}"#
             )
             .is_err(),
             "nothing selects a provider any more"
         );
+        // The RTX server address is the server's own runtime configuration: an
+        // older client's fields are refused, never honoured.
+        for body in [
+            r#"{"user_id":"alice","server_host":"rtx.example","password":"hunter2"}"#,
+            r#"{"user_id":"alice","server_port":8000,"password":"hunter2"}"#,
+            r#"{"user_id":"alice","server_host":"rtx.example","server_port":8000,"password":"hunter2"}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<CreateSessionRequest>(body).is_err(),
+                "a client-supplied RTX address must be rejected: {body}"
+            );
+        }
     }
 
     #[test]
     fn the_session_request_debug_never_prints_the_password() {
         let request = CreateSessionRequest {
             user_id: Some("zhang3".to_string()),
-            server_host: Some("rtx.example".to_string()),
-            server_port: Some(8000),
             password: Some("synthetic-secret-pw".to_string()),
         };
         let rendered = format!("{request:?}");
@@ -976,7 +972,7 @@ mod tests {
             "the password must never be printed: {rendered}"
         );
         assert!(rendered.contains("<redacted>"), "{rendered}");
-        assert!(rendered.contains("rtx.example"), "{rendered}");
+        assert!(rendered.contains("zhang3"), "{rendered}");
         assert!(
             !format!(
                 "{:?}",

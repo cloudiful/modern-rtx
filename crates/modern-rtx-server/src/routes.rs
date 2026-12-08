@@ -130,9 +130,10 @@ pub async fn health() -> Json<HealthResponse> {
 
 /// `POST /v1/sessions` — sign in with a real RTX account and password.
 ///
-/// The RTX account name, the server address and the password are all required;
-/// the LOGIN attempt is the password verification and the resulting session is
-/// the legacy session.
+/// The RTX account name and the password are both required; the RTX server
+/// address is this server's own runtime configuration and is never accepted
+/// from a client. The LOGIN attempt is the password verification and the
+/// resulting session is the legacy session.
 ///
 /// This is the only sign-in. A request missing any required field is a `400`
 /// that names the missing fields.
@@ -157,8 +158,6 @@ pub async fn create_session(
 ) -> Result<Json<CreateSessionResponse>, ApiError> {
     let missing: Vec<&str> = [
         (request.user_id.is_none(), "user_id"),
-        (request.server_host.is_none(), "server_host"),
-        (request.server_port.is_none(), "server_port"),
         (request.password.is_none(), "password"),
     ]
     .into_iter()
@@ -171,28 +170,17 @@ pub async fn create_session(
         )));
     }
 
-    let CreateSessionRequest {
-        user_id,
-        server_host,
-        server_port,
-        password,
-    } = request;
-    if let (Some(user_id), Some(server_host), Some(server_port), Some(password)) =
-        (user_id, server_host, server_port, password)
-    {
+    let CreateSessionRequest { user_id, password } = request;
+    if let (Some(user_id), Some(password)) = (user_id, password) {
         // In the development-only mock, sign-in is a fixed synthetic account
-        // plus the fixed sentinel password. The RTX host and port in the body
-        // are ignored: this branch never derives a credential, writes a
-        // binding or opens a connection. A production build has no such branch.
+        // plus the fixed sentinel password. This branch never derives a
+        // credential, writes a binding or opens a connection, so it needs no
+        // RTX upstream at all. A production build has no such branch.
         #[cfg(feature = "dev-mock")]
         if state.is_dev_mock() {
             return Ok(Json(state.dev_sign_in(&user_id, &password).await?));
         }
-        Ok(Json(
-            state
-                .create_rtx_session(&server_host, server_port, &user_id, &password)
-                .await?,
-        ))
+        Ok(Json(state.create_rtx_session(&user_id, &password).await?))
     } else {
         // The check above already returned; this arm keeps the route panic-free.
         Err(ApiError::InvalidRequest(

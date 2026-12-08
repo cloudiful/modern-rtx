@@ -87,8 +87,6 @@ export const loginCopy = {
   signingIn: '正在登录…',
   submit: '登录',
   errorTitle: '登录失败',
-  configErrorTitle: '未配置 RTX 服务器',
-  configError: '此构建未设置有效的 MODERN_RTX_HOST，无法登录。请在构建客户端时设置该变量后重新打开。',
 } as const
 
 export const chatCopy = {

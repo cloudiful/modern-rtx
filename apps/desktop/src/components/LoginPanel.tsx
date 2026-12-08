@@ -7,14 +7,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { loginCopy } from '@/copy'
 import { chatService } from '@/hooks/useChatService'
-import { RTX_DEFAULT_HOST, RTX_DEFAULT_PORT } from '@/rtxDefaults'
 import { browserSessionStore } from '@/sessionStorage'
 import type { ChatSnapshot } from '@/services/chatService'
 import { validateSignInDraft, type SignInDraft, type SignInFieldErrors } from '@/services/signIn'
 
 export function LoginPanel({ snapshot }: { snapshot: ChatSnapshot }) {
   const busy = snapshot.state === 'connecting'
-  const hostMissing = RTX_DEFAULT_HOST === ''
   const [draft, setDraft] = useState<SignInDraft>(() => ({
     rtxAccount: browserSessionStore.loadRtxAccount() ?? '',
     password: '',
@@ -27,7 +25,7 @@ export function LoginPanel({ snapshot }: { snapshot: ChatSnapshot }) {
 
   function submitRtx(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
-    if (busy || hostMissing) return
+    if (busy) return
     const errors = validateSignInDraft(draft)
     setFieldErrors(errors)
     if (Object.keys(errors).length > 0) return
@@ -35,8 +33,6 @@ export function LoginPanel({ snapshot }: { snapshot: ChatSnapshot }) {
     // before the round trip starts and the service snapshot never sees it.
     const account = draft.rtxAccount.trim()
     const credentials = {
-      serverHost: RTX_DEFAULT_HOST,
-      serverPort: RTX_DEFAULT_PORT,
       password: draft.password,
     }
     setDraft((current) => ({ ...current, password: '' }))
@@ -91,17 +87,10 @@ export function LoginPanel({ snapshot }: { snapshot: ChatSnapshot }) {
               )}
             </div>
 
-            <Button data-testid="rtx-signin-button" type="submit" disabled={busy || hostMissing}>
+            <Button data-testid="rtx-signin-button" type="submit" disabled={busy}>
               {busy ? loginCopy.signingIn : loginCopy.submit}
             </Button>
           </form>
-
-          {hostMissing && (
-            <Alert variant="destructive" data-testid="login-config-error">
-              <AlertTitle>{loginCopy.configErrorTitle}</AlertTitle>
-              <AlertDescription>{loginCopy.configError}</AlertDescription>
-            </Alert>
-          )}
 
           {snapshot.error && (
             <Alert variant="destructive" data-testid="login-error">

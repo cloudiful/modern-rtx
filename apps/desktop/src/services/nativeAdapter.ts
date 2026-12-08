@@ -231,8 +231,6 @@ export function createNativeAdapter(options: NativeAdapterOptions = {}): ChatAda
         // but the route, and no header is built from it.
         const request: CreateSessionRequest = {
           user_id: userId,
-          server_host: credentials.serverHost,
-          server_port: credentials.serverPort,
           password: credentials.password,
         }
         const response = await fetchImpl(`${parsed.http}/v1/sessions`, {

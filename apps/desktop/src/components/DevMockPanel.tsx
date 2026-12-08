@@ -29,11 +29,9 @@ export function DevMockPanel({
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault()
     if (busy || !account) return
-    // The sentinel is a documented constant, not a secret. The host and port
-    // are ignored by the mock server and no real connection is attempted.
+    // The sentinel is a documented constant, not a secret. The mock server
+    // ignores it for real authentication and no real connection is attempted.
     void chatService.loginWithRtx(account, {
-      serverHost: '127.0.0.1',
-      serverPort: 0,
       password: info.sentinel_password,
     })
   }

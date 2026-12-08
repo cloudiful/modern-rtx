@@ -51,11 +51,12 @@ endpoints require `Authorization: Bearer <token>`.
 | GET | `/v1/events` | yes (in-band) | WebSocket upgrade | `101 Switching Protocols` |
 
 `POST /v1/sessions` is the only sign-in. The request body is
-`{ "user_id": "<RTX account>", "server_host": "<host>", "server_port": <port>, "password": "<password>" }`.
-All four fields are required; a missing one is a `400` that names it. The
-password is verified by a real LOGIN against that RTX server, and the live
-session that proves it is kept. Any unknown field (including the removed
-`provider`) is rejected with `invalid_request`.
+`{ "user_id": "<RTX account>", "password": "<password>" }`. Both fields are
+required; a missing one is a `400` that names it. The server verifies the
+password by a real LOGIN against the RTX upstream configured for that server
+process, and the live session that proves it is kept. Any unknown field
+(including the removed `server_host`, `server_port` and `provider`) is rejected
+with `invalid_request`.
 
 A successful LOGIN creates the session **and activates** the account in the
 native system in one step; a failed, unreachable or capacity-rejected login

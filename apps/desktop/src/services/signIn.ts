@@ -3,8 +3,8 @@
  *
  * Everything here is pure. The password lives only in the form draft and in
  * the request body; no helper stores it, logs it or builds a URL from it. The
- * RTX server itself is fixed by the build, so there is nothing to validate for
- * it here.
+ * RTX server is configured and validated by the Server process at startup, so
+ * there is nothing to validate for it here.
  */
 
 import { errorCopy } from '../copy'

@@ -17,6 +17,7 @@ pub mod offline_fetch;
 pub mod openapi;
 pub mod provider;
 pub mod routes;
+pub mod rtx_endpoint;
 pub mod state;
 pub mod store;
 pub mod ws;

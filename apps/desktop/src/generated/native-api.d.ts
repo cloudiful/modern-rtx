@@ -347,9 +347,10 @@ export interface paths {
         put?: never;
         /**
          * `POST /v1/sessions` — sign in with a real RTX account and password.
-         * @description The RTX account name, the server address and the password are all required;
-         *     the LOGIN attempt is the password verification and the resulting session is
-         *     the legacy session.
+         * @description The RTX account name and the password are both required; the RTX server
+         *     address is this server's own runtime configuration and is never accepted
+         *     from a client. The LOGIN attempt is the password verification and the
+         *     resulting session is the legacy session.
          *
          *     This is the only sign-in. A request missing any required field is a `400`
          *     that names the missing fields.
@@ -441,10 +442,10 @@ export interface components {
         /**
          * @description Request body of `POST /v1/sessions`.
          *
-         *     A sign-in is always a real RTX sign-in: the account name, the RTX server
-         *     address and the password are all required. A request that omits any of them
-         *     is rejected with a `400` that names the missing fields, before any
-         *     connection is attempted.
+         *     A sign-in is always a real RTX sign-in: the account name and the password are
+         *     both required, and the RTX server address comes from the server's own runtime
+         *     configuration. A request that omits either of them is rejected with a `400`
+         *     that names the missing fields, before any connection is attempted.
          *
          *     The `Debug` implementation is written by hand and never prints the
          *     password: a derived `Debug` would make an incidental `{:?}` in a log line
@@ -462,13 +463,6 @@ export interface components {
              *     digests are persisted.
              */
             password: string;
-            /** @description RTX server host: a bare hostname or IP literal, never a URL. */
-            server_host: string;
-            /**
-             * Format: int32
-             * @description RTX server TCP port.
-             */
-            server_port: number;
             /** @description The RTX account name to sign in as. */
             user_id: string;
         };
