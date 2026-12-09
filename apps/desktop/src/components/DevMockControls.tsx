@@ -127,10 +127,11 @@ export function DevMockControls({
 
   return (
     <section
-      className="flex flex-wrap items-end gap-3 border-b bg-muted/40 px-4 py-2"
+      className="flex min-w-0 flex-wrap items-end gap-3 [&>div]:max-w-full [&_select]:max-w-full"
       data-testid="dev-mock-controls"
       aria-label="DEV MOCK controls"
     >
+      <div className="flex w-full min-w-0 flex-wrap items-end gap-3">
       <Badge variant="destructive" data-testid="dev-mock-indicator">
         {devMockCopy.indicator}
       </Badge>
@@ -194,6 +195,8 @@ export function DevMockControls({
       >
         {snapshot.sessionConnected ? devMockCopy.disconnect : devMockCopy.connect}
       </Button>
+      </div>
+      <div className="flex w-full min-w-0 flex-wrap items-end gap-3 border-t pt-3">
       <div className="flex flex-col gap-1">
         <Label htmlFor="dev-directory-scenario">{devMockCopy.directoryLabel}</Label>
         <select
@@ -241,6 +244,8 @@ export function DevMockControls({
       >
         {devMockCopy.directoryApply}
       </Button>
+      </div>
+      <div className="flex w-full min-w-0 flex-wrap items-end gap-3 border-t pt-3">
       <div className="flex flex-col gap-1">
         <Label htmlFor="dev-fault">{devMockCopy.faultLabel}</Label>
         <select
@@ -295,6 +300,7 @@ export function DevMockControls({
       >
         {devMockCopy.attachmentFaultApply}
       </Button>
+      </div>
       <p className="basis-full text-xs text-muted-foreground" data-testid="dev-receipt-scope">
         {devMockCopy.receiptScope}
       </p>

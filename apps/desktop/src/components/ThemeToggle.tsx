@@ -11,12 +11,12 @@ const OPTIONS: Array<{ mode: ThemeMode; label: string; Icon: LucideIcon }> = [
 ]
 
 /** Three compact icon buttons; the current mode is pressed. */
-export function ThemeToggle() {
+export function ThemeToggle({ showLabels = false }: { showLabels?: boolean }) {
   const { mode, setMode } = useTheme()
 
   return (
     <div
-      className="flex items-center gap-0.5"
+      className="flex flex-wrap items-center gap-1"
       role="group"
       aria-label={themeCopy.label}
       data-testid="theme-toggle"
@@ -25,9 +25,9 @@ export function ThemeToggle() {
         <Button
           key={option}
           type="button"
-          size="icon"
+          size={showLabels ? 'sm' : 'icon'}
           variant={mode === option ? 'secondary' : 'ghost'}
-          className="size-7"
+          className={showLabels ? '' : 'size-7'}
           aria-label={label}
           aria-pressed={mode === option}
           title={label}
@@ -35,6 +35,7 @@ export function ThemeToggle() {
           onClick={() => setMode(option)}
         >
           <Icon className="size-4" aria-hidden="true" />
+          {showLabels && label}
         </Button>
       ))}
     </div>

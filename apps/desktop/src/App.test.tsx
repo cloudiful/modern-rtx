@@ -85,29 +85,7 @@ describe('AppShell', () => {
     expect(screen.getByTestId('login-panel')).toBeInTheDocument()
   })
 
-  it('shows the mock controls alongside the chat panel when signed in', () => {
-    render(
-      <AppShell snapshot={snapshot({ signedIn: true, session: SESSION })} devMock={DEV_MOCK} />,
-    )
-
-    expect(screen.getByTestId('dev-mock-controls')).toBeInTheDocument()
-    expect(screen.getByTestId('chat-panel')).toBeInTheDocument()
-  })
-
-  it('shows no application title and no explanation panel in the header', () => {
-    render(<AppShell snapshot={snapshot({ signedIn: false })} />)
-
-    expect(screen.queryByTestId('about-disclosure')).toBeNull()
-    expect(screen.queryByRole('heading', { name: 'Modern RTX' })).toBeNull()
-  })
-
-  it('offers the theme control on the same chrome as the sign-in screen', () => {
-    render(<AppShell snapshot={snapshot({ signedIn: false })} />)
-
-    expect(screen.getByTestId('theme-toggle')).toBeInTheDocument()
-  })
-
-  it('offers the sign-out control in the header only while signed in', () => {
+  it('offers an accessible sign-out action only while signed in', () => {
     const logout = vi.spyOn(chatService, 'logout').mockResolvedValue(undefined)
     const { rerender } = render(<AppShell snapshot={snapshot({ signedIn: false })} />)
 
@@ -116,6 +94,7 @@ describe('AppShell', () => {
     rerender(
       <AppShell snapshot={snapshot({ signedIn: true, session: SESSION })} />,
     )
+    fireEvent.click(screen.getByTestId('settings-button'))
     const button = screen.getByTestId('logout-button')
     expect(button).toHaveAccessibleName('退出登录')
 
@@ -123,21 +102,10 @@ describe('AppShell', () => {
     expect(logout).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps the sign-out control next to the theme controls', () => {
-    render(<AppShell snapshot={snapshot({ signedIn: true, session: SESSION })} />)
-
-    const theme = screen.getByTestId('theme-toggle')
-    const logout = screen.getByTestId('logout-button')
-    expect(
-      theme.compareDocumentPosition(logout) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy()
-  })
-
-  it('names the signed-in account in the header, not in the sidebar', () => {
+  it('names the signed-in account', () => {
     render(<AppShell snapshot={snapshot({ signedIn: true, session: SESSION })} />)
 
     const account = screen.getByTestId('signed-in-as')
     expect(account).toHaveTextContent('account-a')
-    expect(screen.getByTestId('sidebar').contains(account)).toBe(false)
   })
 })

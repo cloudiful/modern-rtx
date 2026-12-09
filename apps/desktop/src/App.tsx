@@ -1,15 +1,15 @@
-import { LogOut } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Settings } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 
 import { ChatPanel } from '@/components/ChatPanel'
-import { DevMockControls } from '@/components/DevMockControls'
+import { SettingsPage } from '@/components/SettingsPage'
 import { DevMockPanel } from '@/components/DevMockPanel'
 import { LoginPanel } from '@/components/LoginPanel'
-import { ThemeToggle } from '@/components/ThemeToggle'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { appCopy, chatCopy, devMockCopy } from '@/copy'
+import { appCopy, devMockCopy, settingsCopy } from '@/copy'
+import { Label } from '@/components/ui/label'
 import { effectiveEndpoint, useDevMock } from '@/hooks/useDevMock'
 import { chatService, useChatService } from '@/hooks/useChatService'
 import type { ChatSnapshot } from '@/services/chatService'
@@ -43,17 +43,19 @@ function EndpointControl({ snapshot }: { snapshot: ChatSnapshot }) {
   }
 
   return (
-    <div className="flex min-w-0 flex-col items-end gap-1">
+    <div className="flex min-w-0 flex-col gap-2">
+      <Label htmlFor="server-endpoint">{settingsCopy.endpoint}</Label>
       <div className="flex w-full min-w-0 items-center gap-2">
         <Input
-          aria-label="Server endpoint"
-          className="h-8 w-64 min-w-0 text-xs"
+          id="server-endpoint"
+          aria-label={settingsCopy.endpoint}
+          className="min-w-0 flex-1"
           data-testid="endpoint-input"
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') apply()
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) apply()
           }}
-          placeholder="https://modern-rtx.example.com"
+          placeholder={settingsCopy.placeholder}
           value={draft}
         />
         <Button
@@ -63,7 +65,7 @@ function EndpointControl({ snapshot }: { snapshot: ChatSnapshot }) {
           data-testid="endpoint-apply"
           onClick={apply}
         >
-          Apply
+          {settingsCopy.apply}
         </Button>
       </div>
       {error && (
@@ -83,8 +85,23 @@ export function AppShell({
   snapshot: ChatSnapshot
   devMock?: DevMockInfo | null
 }) {
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const settingsButton = useRef<HTMLButtonElement>(null)
+  const wasSignedIn = useRef(snapshot.signedIn)
+
+  function closeSettings(): void {
+    setSettingsOpen(false)
+    requestAnimationFrame(() => settingsButton.current?.focus())
+  }
+
+  useEffect(() => {
+    if (wasSignedIn.current && !snapshot.signedIn) closeSettings()
+    wasSignedIn.current = snapshot.signedIn
+  }, [snapshot.signedIn])
+
   return (
-    <div className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
+    <div className="relative flex h-dvh min-h-0 flex-col overflow-hidden bg-background text-foreground">
+      <div className="flex min-h-0 flex-1 flex-col" inert={settingsOpen} aria-hidden={settingsOpen || undefined}>
       <header className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2">
         <div className="flex items-center gap-2">
           {snapshot.signedIn && snapshot.session && (
@@ -98,23 +115,11 @@ export function AppShell({
             </Badge>
           )}
         </div>
-        <div className="flex min-w-0 items-center gap-2">
-          {!snapshot.signedIn && <EndpointControl snapshot={snapshot} />}
-          <ThemeToggle />
-          {snapshot.signedIn && (
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              aria-label={chatCopy.signOut}
-              title={chatCopy.signOut}
-              data-testid="logout-button"
-              onClick={() => void chatService.logout()}
-            >
-              <LogOut aria-hidden="true" className="size-4" />
-            </Button>
-          )}
-        </div>
+        <Button ref={settingsButton} type="button" size="icon" variant="ghost"
+          aria-label={settingsCopy.title} title={settingsCopy.title} data-testid="settings-button"
+          onClick={() => setSettingsOpen(true)}>
+          <Settings aria-hidden="true" className="size-4" />
+        </Button>
       </header>
       <main className="flex min-h-0 flex-1 flex-col">
         {snapshot.restoring && !snapshot.signedIn ? (
@@ -123,7 +128,6 @@ export function AppShell({
           </p>
         ) : snapshot.signedIn ? (
           <>
-            {devMock && <DevMockControls info={devMock} snapshot={snapshot} />}
             <ChatPanel snapshot={snapshot} />
           </>
         ) : devMock ? (
@@ -132,6 +136,9 @@ export function AppShell({
           <LoginPanel snapshot={snapshot} />
         )}
       </main>
+      </div>
+      {settingsOpen && <SettingsPage snapshot={snapshot} devMock={devMock}
+        endpointControl={<EndpointControl snapshot={snapshot} />} onBack={closeSettings} />}
     </div>
   )
 }
