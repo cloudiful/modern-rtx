@@ -3,7 +3,7 @@
 //! This is the behaviour the server shipped with, moved behind the seam: one
 //! mutex-guarded block per write, idempotency before capacity, rejection instead
 //! of eviction, and expiry compared against a caller-supplied instant. Nothing
-//! here is durable; it is the default backend when `--database` is absent.
+//! here is durable; it is a test-only backend, never selected by configuration.
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
