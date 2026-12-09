@@ -9,7 +9,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { appCopy, devMockCopy, settingsCopy } from '@/copy'
-import { Label } from '@/components/ui/label'
 import { effectiveEndpoint, useDevMock } from '@/hooks/useDevMock'
 import { chatService, useChatService } from '@/hooks/useChatService'
 import type { ChatSnapshot } from '@/services/chatService'
@@ -44,7 +43,6 @@ function EndpointControl({ snapshot }: { snapshot: ChatSnapshot }) {
 
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <Label htmlFor="server-endpoint">{settingsCopy.endpoint}</Label>
       <div className="flex w-full min-w-0 items-center gap-2">
         <Input
           id="server-endpoint"

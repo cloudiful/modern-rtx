@@ -22,6 +22,8 @@ export const appCopy = {
 export const settingsCopy = {
   title: '设置',
   back: '返回',
+  categoriesLabel: '设置分类',
+  general: '通用',
   appearance: '外观',
   connection: 'Modern RTX Server',
   endpoint: '服务器地址',
@@ -34,6 +36,9 @@ export const settingsCopy = {
 
 export const devMockCopy = {
   indicator: 'DEV MOCK',
+  groupMessage: '消息与连接',
+  groupDirectory: '目录',
+  groupFaults: '故障模拟',
   banner: '开发模拟环境：仅固定合成账号与目录，不连接任何 RTX 服务器。',
   title: '以合成账号登录',
   accountLabel: '合成账号',

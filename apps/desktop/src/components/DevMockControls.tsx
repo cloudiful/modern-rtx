@@ -1,6 +1,5 @@
 import { useState } from 'react'
 
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -127,181 +126,196 @@ export function DevMockControls({
 
   return (
     <section
-      className="flex min-w-0 flex-wrap items-end gap-3 [&>div]:max-w-full [&_select]:max-w-full"
+      className="flex min-w-0 flex-col gap-4 [&_select]:max-w-full"
       data-testid="dev-mock-controls"
       aria-label="DEV MOCK controls"
     >
-      <div className="flex w-full min-w-0 flex-wrap items-end gap-3">
-      <Badge variant="destructive" data-testid="dev-mock-indicator">
-        {devMockCopy.indicator}
-      </Badge>
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="dev-peer">{devMockCopy.peerLabel}</Label>
-        <select
-          id="dev-peer"
-          data-testid="dev-peer-picker"
-          className="h-9 rounded-md border bg-transparent px-2 text-sm"
-          value={peer}
-          onChange={(event) => setPeer(event.target.value)}
-        >
-          {peers.map((entry) => (
-            <option key={entry.user_id} value={entry.user_id}>
-              {entry.display_name} ({entry.user_id})
-            </option>
-          ))}
-        </select>
+      <div className="flex min-w-0 flex-col gap-2">
+        <h3 className="text-xs font-medium text-muted-foreground">{devMockCopy.groupMessage}</h3>
+        <div className="flex min-w-0 flex-wrap items-end gap-3">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="dev-peer">{devMockCopy.peerLabel}</Label>
+            <select
+              id="dev-peer"
+              data-testid="dev-peer-picker"
+              className="h-9 rounded-md border bg-transparent px-2 text-sm"
+              value={peer}
+              onChange={(event) => setPeer(event.target.value)}
+            >
+              {peers.map((entry) => (
+                <option key={entry.user_id} value={entry.user_id}>
+                  {entry.display_name} ({entry.user_id})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex min-w-48 flex-1 flex-col gap-1">
+            <Label htmlFor="dev-text">{devMockCopy.textLabel}</Label>
+            <Input
+              id="dev-text"
+              data-testid="dev-incoming-text"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+            />
+          </div>
+        </div>
+        <div className="flex min-w-0 flex-wrap gap-2">
+          <Button
+            data-testid="dev-inject-text"
+            type="button"
+            disabled={busy}
+            onClick={() => void inject(false)}
+          >
+            {devMockCopy.injectText}
+          </Button>
+          <Button
+            data-testid="dev-inject-image"
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => void inject(true)}
+          >
+            {devMockCopy.injectImage}
+          </Button>
+          <Button
+            data-testid="dev-inject-file"
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => void inject(false, true)}
+          >
+            {devMockCopy.injectFile}
+          </Button>
+          <Button
+            data-testid="dev-toggle-connection"
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void toggleConnection()}
+          >
+            {snapshot.sessionConnected ? devMockCopy.disconnect : devMockCopy.connect}
+          </Button>
+        </div>
       </div>
-      <div className="flex min-w-48 flex-1 flex-col gap-1">
-        <Label htmlFor="dev-text">{devMockCopy.textLabel}</Label>
-        <Input
-          id="dev-text"
-          data-testid="dev-incoming-text"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-        />
+
+      <div className="flex min-w-0 flex-col gap-2 border-t pt-3">
+        <h3 className="text-xs font-medium text-muted-foreground">{devMockCopy.groupDirectory}</h3>
+        <div className="flex min-w-0 flex-wrap items-end gap-3">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="dev-directory-scenario">{devMockCopy.directoryLabel}</Label>
+            <select
+              id="dev-directory-scenario"
+              data-testid="dev-directory-scenario"
+              className="h-9 rounded-md border bg-transparent px-2 text-sm"
+              value={scenario}
+              onChange={(event) => setScenario(event.target.value as DevDirectoryScenario)}
+            >
+              {(Object.keys(devMockCopy.directoryScenarios) as DevDirectoryScenario[]).map(
+                (value) => (
+                  <option key={value} value={value}>
+                    {devMockCopy.directoryScenarios[value]}
+                  </option>
+                ),
+              )}
+            </select>
+          </div>
+          <div className="flex w-24 flex-col gap-1">
+            <Label htmlFor="dev-directory-members">{devMockCopy.directoryMembers}</Label>
+            <Input
+              id="dev-directory-members"
+              data-testid="dev-directory-members"
+              inputMode="numeric"
+              value={members}
+              onChange={(event) => setMembers(event.target.value)}
+            />
+          </div>
+          <div className="flex w-24 flex-col gap-1">
+            <Label htmlFor="dev-directory-departments">{devMockCopy.directoryDepartments}</Label>
+            <Input
+              id="dev-directory-departments"
+              data-testid="dev-directory-departments"
+              inputMode="numeric"
+              value={departments}
+              onChange={(event) => setDepartments(event.target.value)}
+            />
+          </div>
+        </div>
+        <div className="flex min-w-0 flex-wrap gap-2">
+          <Button
+            data-testid="dev-directory-apply"
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => void applyDirectory()}
+          >
+            {devMockCopy.directoryApply}
+          </Button>
+        </div>
       </div>
-      <Button
-        data-testid="dev-inject-text"
-        type="button"
-        disabled={busy}
-        onClick={() => void inject(false)}
-      >
-        {devMockCopy.injectText}
-      </Button>
-      <Button
-        data-testid="dev-inject-image"
-        type="button"
-        variant="secondary"
-        disabled={busy}
-        onClick={() => void inject(true)}
-      >
-        {devMockCopy.injectImage}
-      </Button>
-      <Button
-        data-testid="dev-inject-file"
-        type="button"
-        variant="secondary"
-        disabled={busy}
-        onClick={() => void inject(false, true)}
-      >
-        {devMockCopy.injectFile}
-      </Button>
-      <Button
-        data-testid="dev-toggle-connection"
-        type="button"
-        variant="outline"
-        disabled={busy}
-        onClick={() => void toggleConnection()}
-      >
-        {snapshot.sessionConnected ? devMockCopy.disconnect : devMockCopy.connect}
-      </Button>
+
+      <div className="flex min-w-0 flex-col gap-2 border-t pt-3">
+        <h3 className="text-xs font-medium text-muted-foreground">{devMockCopy.groupFaults}</h3>
+        <div className="flex min-w-0 flex-wrap items-end gap-3">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="dev-fault">{devMockCopy.faultLabel}</Label>
+            <select
+              id="dev-fault"
+              data-testid="dev-fault"
+              className="h-9 rounded-md border bg-transparent px-2 text-sm"
+              value={fault}
+              onChange={(event) => setFault(event.target.value as DevTextFault | 'none')}
+            >
+              {(Object.keys(devMockCopy.faults) as Array<DevTextFault | 'none'>).map((value) => (
+                <option key={value} value={value}>
+                  {devMockCopy.faults[value]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="dev-attachment-fault">{devMockCopy.attachmentFaultLabel}</Label>
+            <select
+              id="dev-attachment-fault"
+              data-testid="dev-attachment-fault"
+              className="h-9 rounded-md border bg-transparent px-2 text-sm"
+              value={attachmentFault}
+              onChange={(event) =>
+                setAttachmentFault(event.target.value as DevAttachmentFault | 'none')
+              }
+            >
+              {(Object.keys(devMockCopy.attachmentFaults) as Array<DevAttachmentFault | 'none'>).map(
+                (value) => (
+                  <option key={value} value={value}>
+                    {devMockCopy.attachmentFaults[value]}
+                  </option>
+                ),
+              )}
+            </select>
+          </div>
+        </div>
+        <div className="flex min-w-0 flex-wrap gap-2">
+          <Button
+            data-testid="dev-fault-apply"
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void applyFault()}
+          >
+            {devMockCopy.faultApply}
+          </Button>
+          <Button
+            data-testid="dev-attachment-fault-apply"
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void applyAttachmentFault()}
+          >
+            {devMockCopy.attachmentFaultApply}
+          </Button>
+        </div>
       </div>
-      <div className="flex w-full min-w-0 flex-wrap items-end gap-3 border-t pt-3">
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="dev-directory-scenario">{devMockCopy.directoryLabel}</Label>
-        <select
-          id="dev-directory-scenario"
-          data-testid="dev-directory-scenario"
-          className="h-9 rounded-md border bg-transparent px-2 text-sm"
-          value={scenario}
-          onChange={(event) => setScenario(event.target.value as DevDirectoryScenario)}
-        >
-          {(Object.keys(devMockCopy.directoryScenarios) as DevDirectoryScenario[]).map(
-            (value) => (
-              <option key={value} value={value}>
-                {devMockCopy.directoryScenarios[value]}
-              </option>
-            ),
-          )}
-        </select>
-      </div>
-      <div className="flex w-24 flex-col gap-1">
-        <Label htmlFor="dev-directory-members">{devMockCopy.directoryMembers}</Label>
-        <Input
-          id="dev-directory-members"
-          data-testid="dev-directory-members"
-          inputMode="numeric"
-          value={members}
-          onChange={(event) => setMembers(event.target.value)}
-        />
-      </div>
-      <div className="flex w-24 flex-col gap-1">
-        <Label htmlFor="dev-directory-departments">{devMockCopy.directoryDepartments}</Label>
-        <Input
-          id="dev-directory-departments"
-          data-testid="dev-directory-departments"
-          inputMode="numeric"
-          value={departments}
-          onChange={(event) => setDepartments(event.target.value)}
-        />
-      </div>
-      <Button
-        data-testid="dev-directory-apply"
-        type="button"
-        variant="secondary"
-        disabled={busy}
-        onClick={() => void applyDirectory()}
-      >
-        {devMockCopy.directoryApply}
-      </Button>
-      </div>
-      <div className="flex w-full min-w-0 flex-wrap items-end gap-3 border-t pt-3">
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="dev-fault">{devMockCopy.faultLabel}</Label>
-        <select
-          id="dev-fault"
-          data-testid="dev-fault"
-          className="h-9 rounded-md border bg-transparent px-2 text-sm"
-          value={fault}
-          onChange={(event) => setFault(event.target.value as DevTextFault | 'none')}
-        >
-          {(Object.keys(devMockCopy.faults) as Array<DevTextFault | 'none'>).map((value) => (
-            <option key={value} value={value}>
-              {devMockCopy.faults[value]}
-            </option>
-          ))}
-        </select>
-      </div>
-      <Button
-        data-testid="dev-fault-apply"
-        type="button"
-        variant="outline"
-        disabled={busy}
-        onClick={() => void applyFault()}
-      >
-        {devMockCopy.faultApply}
-      </Button>
-      <div className="flex flex-col gap-1">
-        <Label htmlFor="dev-attachment-fault">{devMockCopy.attachmentFaultLabel}</Label>
-        <select
-          id="dev-attachment-fault"
-          data-testid="dev-attachment-fault"
-          className="h-9 rounded-md border bg-transparent px-2 text-sm"
-          value={attachmentFault}
-          onChange={(event) =>
-            setAttachmentFault(event.target.value as DevAttachmentFault | 'none')
-          }
-        >
-          {(Object.keys(devMockCopy.attachmentFaults) as Array<DevAttachmentFault | 'none'>).map(
-            (value) => (
-              <option key={value} value={value}>
-                {devMockCopy.attachmentFaults[value]}
-              </option>
-            ),
-          )}
-        </select>
-      </div>
-      <Button
-        data-testid="dev-attachment-fault-apply"
-        type="button"
-        variant="outline"
-        disabled={busy}
-        onClick={() => void applyAttachmentFault()}
-      >
-        {devMockCopy.attachmentFaultApply}
-      </Button>
-      </div>
-      <p className="basis-full text-xs text-muted-foreground" data-testid="dev-receipt-scope">
+
+      <p className="text-xs text-muted-foreground" data-testid="dev-receipt-scope">
         {devMockCopy.receiptScope}
       </p>
       <span className="text-xs text-muted-foreground" data-testid="dev-mock-status">
