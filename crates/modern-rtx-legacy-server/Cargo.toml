@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 tokio = { workspace = true, features = ["io-util"] }
 modern-rtx-legacy-protocol = { path = "../modern-rtx-legacy-protocol" }
+data-encoding.workspace = true
 
 # The probe examples drive the live transport; the library itself never
 # opens a socket, so this is only a development dependency.

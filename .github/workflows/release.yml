@@ -18,7 +18,7 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  RUST_TOOLCHAIN: "1.100.0"
+  RUST_TOOLCHAIN: "1.100.1"
   BUN_VERSION: "1.4.5"
 
 jobs:
@@ -121,9 +121,9 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: x86_64-unknown-linux-musl
       - name: Install isolated pinned musl tooling
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
-          version: "0.13.10"
+          version: "0.13.13"
       - name: Build musl server
         run: |
           uv tool run --from cargo-zigbuild==0.24.1 --with ziglang==0.17.1 \

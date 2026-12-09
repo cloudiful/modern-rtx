@@ -109,6 +109,7 @@ use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, AtomicUsize
 use std::time::Duration;
 
 use async_trait::async_trait;
+use data_encoding::HEXLOWER;
 use modern_rtx_legacy_protocol::attachment::{AttachmentKind, MAX_FILE_BYTES, validate_basename};
 use modern_rtx_legacy_protocol::attachment_transfer::{
     AttachmentTransferMetadata, extract_attachments,
@@ -2230,13 +2231,7 @@ impl InboundBodyTrace {
 
 /// Formats the first [`INBOUND_TRACE_HEAD_BYTES`] bytes as lowercase hex.
 fn head_hex(plaintext: &[u8]) -> String {
-    use core::fmt::Write as _;
-
-    let mut out = String::with_capacity(INBOUND_TRACE_HEAD_BYTES * 2);
-    for byte in plaintext.iter().take(INBOUND_TRACE_HEAD_BYTES) {
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
+    HEXLOWER.encode(&plaintext[..plaintext.len().min(INBOUND_TRACE_HEAD_BYTES)])
 }
 
 /// The body field a parse failure had reached, when the error names one.

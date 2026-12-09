@@ -15,6 +15,7 @@
 
 use core::fmt;
 
+use data_encoding::HEXLOWER;
 use sha2::{Digest, Sha256};
 
 /// FIPS 180-4 SHA-256 over `data`.
@@ -42,12 +43,7 @@ impl TokenDigest {
 
     /// Lowercase hex form stored in the `sessions.token_digest` column.
     pub fn to_hex(self) -> String {
-        let mut out = String::with_capacity(64);
-        for byte in self.0 {
-            out.push(char::from_digit(u32::from(byte >> 4), 16).unwrap_or('0'));
-            out.push(char::from_digit(u32::from(byte & 0x0f), 16).unwrap_or('0'));
-        }
-        out
+        HEXLOWER.encode(&self.0)
     }
 }
 

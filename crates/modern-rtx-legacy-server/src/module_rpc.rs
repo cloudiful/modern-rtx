@@ -27,6 +27,8 @@ use modern_rtx_legacy_protocol::property_xml::{
 };
 use modern_rtx_legacy_protocol::tea::Key16;
 
+use data_encoding::HEXLOWER;
+
 /// `a7` value observed on the module request.
 pub const MODULE_REQUEST_A7: u32 = 1;
 
@@ -408,16 +410,11 @@ pub fn payload_contains_text(payload: &[u8], needle: &str) -> bool {
 
 /// Renders bytes as lowercase hexadecimal, space separated.
 pub fn hex_bytes(bytes: &[u8]) -> String {
-    use fmt::Write as _;
-
-    let mut out = String::with_capacity(bytes.len().saturating_mul(3));
-    for (index, byte) in bytes.iter().enumerate() {
-        if index > 0 {
-            out.push(' ');
-        }
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
+    bytes
+        .iter()
+        .map(|byte| HEXLOWER.encode(core::slice::from_ref(byte)))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Splits bytes into little-endian UTF-16 code units.
