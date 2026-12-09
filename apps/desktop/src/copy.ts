@@ -19,6 +19,19 @@ export const appCopy = {
   restoring: '正在恢复会话…',
 } as const
 
+export const settingsCopy = {
+  title: '设置',
+  back: '返回',
+  appearance: '外观',
+  connection: 'Modern RTX Server',
+  endpoint: '服务器地址',
+  placeholder: 'https://modern-rtx.example.com',
+  apply: '应用',
+  signedInEndpoint: '退出登录后可切换服务器。',
+  account: '账号',
+  development: '开发模拟',
+} as const
+
 export const devMockCopy = {
   indicator: 'DEV MOCK',
   banner: '开发模拟环境：仅固定合成账号与目录，不连接任何 RTX 服务器。',
