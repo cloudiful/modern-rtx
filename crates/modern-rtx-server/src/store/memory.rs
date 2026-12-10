@@ -353,15 +353,6 @@ impl Store for MemoryStore {
             .map(|row| Inner::account_record(user_id, row)))
     }
 
-    async fn list_accounts(&self) -> Result<Vec<AccountRecord>, StoreError> {
-        let inner = self.lock()?;
-        Ok(inner
-            .accounts
-            .iter()
-            .map(|(user_id, row)| Inner::account_record(user_id, row))
-            .collect())
-    }
-
     async fn set_enrolled(&self, user_id: &str, now: OffsetDateTime) -> Result<(), StoreError> {
         {
             let mut inner = self.lock()?;
@@ -1055,20 +1046,6 @@ impl Store for MemoryStore {
         Ok(inner.accounts.get(user_id).and_then(|row| row.binding))
     }
 
-    async fn set_legacy_binding(
-        &self,
-        user_id: &str,
-        binding: LegacyBinding,
-    ) -> Result<(), StoreError> {
-        let mut inner = self.lock()?;
-        let row = inner
-            .accounts
-            .get_mut(user_id)
-            .ok_or(StoreError::NotFound { entity: "account" })?;
-        row.binding = Some(binding);
-        Ok(())
-    }
-
     async fn clear_legacy_binding(&self, user_id: &str) -> Result<bool, StoreError> {
         #[cfg(test)]
         self.pause_gate(CommitMethod::ClearBinding, true).await;
@@ -1170,11 +1147,6 @@ impl Store for MemoryStore {
         #[cfg(test)]
         self.pause_gate(CommitMethod::SetConfig, false).await;
         Ok(())
-    }
-
-    async fn delete_legacy_config(&self, user_id: &str) -> Result<bool, StoreError> {
-        let mut inner = self.lock()?;
-        Ok(inner.legacy_configs.remove(user_id).is_some())
     }
 
     async fn bind_legacy(

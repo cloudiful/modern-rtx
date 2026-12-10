@@ -36,10 +36,6 @@ impl Store for PostgresStore {
         self.account(user_id).await
     }
 
-    async fn list_accounts(&self) -> Result<Vec<AccountRecord>, StoreError> {
-        self.list_accounts().await
-    }
-
     async fn set_enrolled(&self, user_id: &str, now: OffsetDateTime) -> Result<(), StoreError> {
         self.set_enrolled(user_id, now).await
     }
@@ -275,14 +271,6 @@ impl Store for PostgresStore {
         self.legacy_binding(user_id).await
     }
 
-    async fn set_legacy_binding(
-        &self,
-        user_id: &str,
-        binding: LegacyBinding,
-    ) -> Result<(), StoreError> {
-        self.set_legacy_binding(user_id, binding).await
-    }
-
     async fn clear_legacy_binding(&self, user_id: &str) -> Result<bool, StoreError> {
         self.clear_legacy_binding(user_id).await
     }
@@ -309,10 +297,6 @@ impl Store for PostgresStore {
         now: OffsetDateTime,
     ) -> Result<(), StoreError> {
         self.set_legacy_config(user_id, config, now).await
-    }
-
-    async fn delete_legacy_config(&self, user_id: &str) -> Result<bool, StoreError> {
-        self.delete_legacy_config(user_id).await
     }
 
     async fn bind_legacy(

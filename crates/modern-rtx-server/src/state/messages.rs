@@ -674,15 +674,6 @@ impl From<StoreError> for ApiError {
             StoreError::MessageCapacity { max } => ApiError::CapacityExceeded(format!(
                 "message capacity of {max} reached; server will not evict silently"
             )),
-            StoreError::ForeignKeyViolation(ref detail) => {
-                // A foreign key violation means the server wrote a row that
-                // references an account the store does not know. That is a
-                // programming error, not a client mistake: it stays a 500,
-                // but the log line says what happened instead of hiding it
-                // behind a generic backend failure.
-                tracing::error!(error = %error, detail = %detail, "durable store foreign key violation");
-                ApiError::Internal
-            }
             StoreError::CredentialLength { .. }
             | StoreError::OpaqueDwordRange { .. }
             | StoreError::Backend(_) => {

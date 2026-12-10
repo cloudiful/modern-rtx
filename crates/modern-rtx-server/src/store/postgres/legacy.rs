@@ -22,14 +22,6 @@ impl PostgresStore {
         load_binding(&self.db, user_id).await
     }
 
-    pub async fn set_legacy_binding(
-        &self,
-        user_id: &str,
-        binding: LegacyBinding,
-    ) -> Result<(), StoreError> {
-        write_binding(&self.db, user_id, binding).await
-    }
-
     pub async fn clear_legacy_binding(&self, user_id: &str) -> Result<bool, StoreError> {
         clear_binding(&self.db, user_id).await
     }
@@ -75,10 +67,6 @@ impl PostgresStore {
         let tx = self.lock_configs().await?;
         write_config(&tx, user_id, config, now).await?;
         tx.commit().await.map_err(backend)
-    }
-
-    pub async fn delete_legacy_config(&self, user_id: &str) -> Result<bool, StoreError> {
-        delete_config(&self.db, user_id).await
     }
 
     pub async fn bind_legacy(
