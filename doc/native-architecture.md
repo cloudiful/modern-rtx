@@ -155,7 +155,7 @@ phases must respect.
   broadcasts a `contacts_changed` WebSocket frame to authenticated clients.
 - `LegacyGateway` is a separate boundary. The development mock uses
   `DevMockGateway`, which drives the real loopback codecs and performs no legacy
-  network delivery. `SimulatedGateway` and `UnavailableGateway` are test doubles
+  network delivery. `SimulatedGateway` is a test double
   only. The live gateway holds the real LOGIN session of a signed-in account.
 - A message is routed once, at the idempotency boundary, from the recipient's
   enrollment: `native` when the recipient is enrolled, `legacy_gateway` when it
@@ -183,7 +183,7 @@ recipient is handed to the selected `LegacyGateway`. In normal operation that is
 organisation-directory requests to the account's RTX endpoint and reads the
 frames the legacy server pushes back. `DevMockGateway` is the development-mock
 gateway: it drives the real loopback codecs and never contacts a legacy network.
-`SimulatedGateway` and `UnavailableGateway` are test-only doubles. The client has
+`SimulatedGateway` is a test-only double. The client has
 a single transport — the server API — so there is no client-side transport
 choice and no second identity path.
 

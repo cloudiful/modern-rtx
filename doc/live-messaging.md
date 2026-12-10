@@ -408,13 +408,13 @@ Addressing:
 
 ## 10. Code
 
-- Gateway: `crates/modern-rtx-server/src/gateway.rs` (`LegacyGateway::deliver`,
+- Gateway: `crates/modern-rtx-server/src/gateway/mod.rs` (`LegacyGateway::deliver`,
   `LiveLegacyGateway`, `LiveGatewayLimits`, `validate_recipient_name`,
   `InboundSink`).
 - Connection split: `crates/modern-rtx-legacy-transport/src/lib.rs`
   (`FramedTcp::split`), giving each half a single owner.
 - Routing, recipient validation and inbound relay:
-  `crates/modern-rtx-server/src/state.rs` (`InboundRelay`).
+  `crates/modern-rtx-server/src/state/inbound.rs` (`InboundRelay`).
 - Results: `crates/modern-rtx-protocol/src/dto.rs` (`GatewayOutcome`, `Route`).
 - Attachments: `crates/modern-rtx-server/src/attachment_send.rs`,
   `attachment_fetch.rs` and `crates/modern-rtx-legacy-protocol/src/attachment_transfer.rs`.
