@@ -25,11 +25,9 @@ export const settingsCopy = {
   categoriesLabel: '设置分类',
   general: '通用',
   appearance: '外观',
-  connection: 'Modern RTX Server',
   endpoint: '服务器地址',
   placeholder: 'https://modern-rtx.example.com',
   apply: '应用',
-  signedInEndpoint: '退出登录后可切换服务器。',
   account: '账号',
   development: '开发模拟',
 } as const
@@ -40,7 +38,6 @@ export const devMockCopy = {
   groupDirectory: '目录',
   groupFaults: '故障模拟',
   banner: '开发模拟环境：仅固定合成账号与目录，不连接任何 RTX 服务器。',
-  title: '以合成账号登录',
   accountLabel: '合成账号',
   signIn: '进入模拟环境',
   signingIn: '正在登录…',
@@ -94,11 +91,9 @@ export const devMockCopy = {
     truncated: '中断',
     delayed: '延迟',
   },
-  scope: '仅限合成账号互发；不连接真实 RTX 服务器，目录由本机模拟对端提供。',
 } as const
 
 export const loginCopy = {
-  title: '使用 RTX 账号登录',
   accountLabel: 'RTX 账号',
   accountPlaceholder: '账号名',
   passwordLabel: 'RTX 口令',
@@ -137,7 +132,6 @@ export const chatCopy = {
   directoryNoResults: '没有匹配的账号或姓名。',
   directoryStatusSyncing: '正在同步',
   directoryStatusFailed: '同步失败',
-  directoryHintSyncing: '完成后自动更新',
   directoryHintFailed: '可稍后刷新重试',
   directoryReadOnly: '只读的 RTX 组织通讯录',
   directoryLoadError: '无法读取通讯录，请重试。',
@@ -186,7 +180,6 @@ export const composerCopy = {
   imageAlreadySelected: '已附带一张图片，发送或移除后再粘贴。',
   sendTargetChanged: '会话已切换，内容没有发送。请回到原会话后再试。',
   pastedImage: '剪贴板图片',
-  rtxDisconnected: 'RTX 未连接，暂时无法发送消息。',
   file: '文件',
   fileSelected: '已选择文件',
   fileTooLarge: '文件不能超过 16 MB。',

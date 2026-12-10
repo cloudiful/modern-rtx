@@ -68,12 +68,9 @@ export function SettingsPage({ snapshot, devMock, endpointControl, onBack }: {
         htmlFor={snapshot.signedIn ? undefined : 'server-endpoint'}
       >
         {snapshot.signedIn ? (
-          <div className="flex min-w-0 flex-col gap-1">
-            <p className="break-all text-sm" data-testid="session-endpoint">
-              {snapshot.session?.endpoint ?? snapshot.endpoint}
-            </p>
-            <p className="text-xs text-muted-foreground">{settingsCopy.signedInEndpoint}</p>
-          </div>
+          <p className="break-all text-sm" data-testid="session-endpoint">
+            {snapshot.session?.endpoint ?? snapshot.endpoint}
+          </p>
         ) : (
           endpointControl
         )}
@@ -137,7 +134,6 @@ export function SettingsPage({ snapshot, devMock, endpointControl, onBack }: {
               >
                 <div className="flex flex-col gap-3">
                   <div className="flex items-center gap-2">
-                    <h2 className="text-base font-semibold">{settingsCopy.development}</h2>
                     <Badge variant="destructive" data-testid="dev-mock-indicator">
                       {devMockCopy.indicator}
                     </Badge>

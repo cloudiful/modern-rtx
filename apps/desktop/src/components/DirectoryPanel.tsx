@@ -24,7 +24,7 @@ interface LoadTarget {
 function statusText(status: DirectoryStatus | null): { phrase: string; hint: string } {
   switch (status?.state) {
     case 'syncing':
-      return { phrase: chatCopy.directoryStatusSyncing, hint: chatCopy.directoryHintSyncing }
+      return { phrase: chatCopy.directoryStatusSyncing, hint: '' }
     case 'failed':
       return { phrase: chatCopy.directoryStatusFailed, hint: chatCopy.directoryHintFailed }
     default:

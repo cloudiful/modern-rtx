@@ -50,9 +50,6 @@ export function DevMockPanel({
             <p className="text-sm text-muted-foreground" data-testid="dev-mock-banner">
               {devMockCopy.banner}
             </p>
-            <p className="text-xs text-muted-foreground" data-testid="dev-mock-scope">
-              {devMockCopy.scope}
-            </p>
           </div>
 
           <form className="flex flex-col gap-4" onSubmit={submit} data-testid="dev-mock-form">
