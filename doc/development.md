@@ -109,10 +109,10 @@ Vite configuration, not embedded in the client bundle, and not editable login
 controls. The server honours this runtime upstream for every sign-in and stores
 it per account. The loopback API server binds `127.0.0.1:8787` by default; an explicit
 non-loopback `--bind` is accepted for a deliberate remote setup, and the server
-has no TLS of its own, so a TLS terminator belongs in front of it. The client
-endpoint is configurable in the UI while no account is signed in: a remote
-endpoint must be `https`, because a remote plaintext `http` endpoint is
-refused. Sign-in is a real LOGIN, so use this mode only with an account you are
+has no TLS of its own, so use a TLS terminator on an untrusted network. The client
+endpoint is configurable in the UI while no account is signed in: a different-origin
+remote endpoint must be `https`, while a hosted HTTP or HTTPS Web page uses its
+own origin. Sign-in is a real LOGIN, so use this mode only with an account you are
 authorized to use.
 
 The Windows developer helper rebuilds and restarts the backend while preserving
@@ -167,12 +167,13 @@ a failing assertion just to make a suite pass.
 
 ## Release packaging
 
-The release workflow is `.github/workflows/release.yml`. It has five parts:
-version validation, the normal verification gates against an ephemeral
-PostgreSQL 18.7 database, a Linux musl server build, a Windows MSVC server build,
-and a Windows Tauri client build. The release job downloads the three payloads,
-writes `SHA256SUMS`, and publishes once. It runs only for a `v*` tag push; a
-manual dispatch builds only.
+The release workflow is `.github/workflows/release.yml`. It validates versions,
+builds Web assets, Linux musl and Windows MSVC servers and the Windows Tauri
+client, then builds and smokes the server+Web image against ephemeral PostgreSQL
+18.7. Normal test/lint gates above run locally, not in release CI. Only a `v*`
+tag push publishes GHCR version/latest aliases and the three release payloads
+with `SHA256SUMS`; a manual dispatch builds and smokes without registry login,
+image pushes or GitHub release creation. There is no main/PR daily pipeline.
 
 All five manifests (root `Cargo.toml`, root `package.json`,
 `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml` and
@@ -190,9 +191,9 @@ The focused PostgreSQL regression target reads only
 (`modern_rtx_issue_<digits>`, `modern_rtx_task_<safe-id>`, or
 `modern_rtx_ci_<run>_<attempt>`) with an ownership comment beginning
 `Owned by modern-rtx`, or the regressions refuse it before creating any schema.
-The workflow creates that database on the runner with a random, job-local
-password, exposes PostgreSQL on loopback only, and never reuses stored generated
-material.
+The workflow no longer runs these regressions; its image smoke instead creates
+an ownership-marked database on the runner with a random, job-local password and
+PostgreSQL exposed on loopback only.
 
 The Linux musl build uses the pinned `cargo-zigbuild==0.24.1` and
 `ziglang==0.17.1` tooling. To reproduce it locally:
@@ -223,10 +224,9 @@ both travel with the installer. The installer is unsigned and
 has no updater, so SmartScreen may warn and the default WebView2 bootstrapper
 needs network access at install time.
 
-No GitHub mirror exists for this repository, so the workflow has not run on a
-GitHub-hosted runner and no Windows-native build has been executed here. The
-configuration, local musl build and smoke checks are the evidence this checkout
-can provide.
+The GitHub workflow target is `https://github.com/cloudiful/modern-rtx`.
+Local checks do not prove a hosted container or Windows-native build; verify the
+workflow run for the exact source revision before treating packaging as accepted.
 
 ## Troubleshooting
 
@@ -234,10 +234,10 @@ can provide.
   origins. Vite defaults to `http://127.0.0.1:1420`; a custom port needs
   `--allow-origin`. The API server itself never exposes CORS for arbitrary
   origins.
-- **Remote endpoint refused in the client**: a remote endpoint must be `https`
-  and must be spelled as one canonical origin. A remote plaintext `http`
-  endpoint, an endpoint with credentials, a query, a fragment or a path is
-  refused by design.
+- **Remote endpoint refused in the client**: a different-origin remote endpoint
+  must be `https`; plaintext `http` is allowed only for loopback or the hosted
+  page's own origin. Credentials, a query, a fragment, a path or a non-canonical
+  spelling are refused by design.
 - **Connection refused**: both processes must be running. Check the mock bind
   (`127.0.0.1:8791`) and the Vite proxy target (`VITE_DEMO_API_TARGET`). The
   proxy refuses a non-loopback target.

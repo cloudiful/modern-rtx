@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::time::Duration;
 
 use url::Url;
@@ -47,6 +48,7 @@ pub struct Config {
     pub auth_timeout: Duration,
     pub max_frame_bytes: usize,
     pub allowed_origins: Vec<String>,
+    pub web_root: Option<PathBuf>,
     /// The optional probe token that authenticates the analysis route.
     ///
     /// It is `None` unless the server was started with the probe token
@@ -76,6 +78,7 @@ impl Default for Config {
             auth_timeout: DEFAULT_AUTH_TIMEOUT,
             max_frame_bytes: DEFAULT_MAX_FRAME_BYTES,
             allowed_origins: ALLOWED_ORIGINS.iter().map(|s| (*s).to_string()).collect(),
+            web_root: None,
             probe_token: None,
             rtx_endpoint: None,
             #[cfg(feature = "dev-mock")]

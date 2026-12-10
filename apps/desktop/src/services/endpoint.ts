@@ -55,47 +55,21 @@ function currentContext(): EndpointContext {
   }
 }
 
-function isLoopbackOrigin(origin: string): boolean {
-  try {
-    const url = new URL(origin)
-    return (
-      (url.protocol === 'http:' || url.protocol === 'https:') && LOOPBACK_HOSTS.has(url.hostname)
-    )
-  } catch {
-    return false
-  }
-}
-
-/**
- * A secure origin: the only transport a remote host may use.
- *
- * Plaintext HTTP is confined to loopback, so a remote endpoint is always
- * `https` (and its event stream `wss`).
- */
-function isSecureOrigin(origin: string): boolean {
-  try {
-    return new URL(origin).protocol === 'https:'
-  } catch {
-    return false
-  }
+function isNativeOrigin(origin: string): boolean {
+  return new URL(origin).hostname === 'tauri.localhost'
 }
 
 /**
  * Default endpoint for the desktop client.
  *
- * A browser page keeps talking to its own origin whenever that origin is
- * usable: a loopback page rides the local proxy, and an `https` page rides
- * its own secure origin. Any other page (a remote plaintext page, or the
- * `tauri://` window) falls back to the local loopback server, and the
- * operator can point the client elsewhere explicitly.
+ * An HTTP or HTTPS browser page keeps talking to its own canonical origin.
+ * Packaged native windows and pages without a usable origin fall back to the
+ * local loopback server, and the operator can point the client elsewhere
+ * explicitly.
  */
 export function defaultEndpoint(context: EndpointContext = currentContext()): string {
-  if (context.lanOrigin && context.pageOrigin === context.lanOrigin && isSecureOrigin(context.lanOrigin)) {
-    return context.lanOrigin
-  }
-  if (context.pageOrigin && (isLoopbackOrigin(context.pageOrigin) || isSecureOrigin(context.pageOrigin))) {
-    return context.pageOrigin
-  }
+  const origin = canonicalOrigin(context.pageOrigin)
+  if (origin && !isNativeOrigin(origin)) return origin
   return FALLBACK_ENDPOINT
 }
 
@@ -103,12 +77,15 @@ export function defaultEndpoint(context: EndpointContext = currentContext()): st
  * Parse and validate a server endpoint.
  *
  * A loopback endpoint may use `http` or `https`. A remote endpoint must use
- * `https`: plaintext HTTP to a remote host is refused, because the session
- * token would travel unencrypted. The value must be one canonical origin —
+ * `https` unless it is the current HTTP Web page's own origin. Packaged native
+ * virtual hosts do not grant that exception. The value must be one canonical origin —
  * no credentials, query, fragment, path, wildcard or ambiguous spelling — so
  * the endpoint the client dials is exactly the one the operator typed.
  */
-export function parseEndpoint(raw: string): ParsedEndpoint {
+export function parseEndpoint(
+  raw: string,
+  context: EndpointContext = currentContext(),
+): ParsedEndpoint {
   const trimmed = raw.trim()
   if (!trimmed) {
     throw new EndpointError('Endpoint is required')
@@ -144,7 +121,11 @@ export function parseEndpoint(raw: string): ParsedEndpoint {
       'Endpoint must be a canonical origin such as https://modern-rtx.example.com',
     )
   }
-  if (!LOOPBACK_HOSTS.has(url.hostname) && url.protocol !== 'https:') {
+  if (
+    !LOOPBACK_HOSTS.has(url.hostname) &&
+    url.protocol !== 'https:' &&
+    (origin !== canonicalOrigin(context.pageOrigin) || isNativeOrigin(origin))
+  ) {
     throw new EndpointError('Endpoint must use https for a remote host')
   }
   const ws = `${url.protocol === 'https:' ? 'wss:' : 'ws:'}//${url.host}`

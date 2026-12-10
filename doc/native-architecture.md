@@ -199,27 +199,28 @@ headers, and any other origin is refused with `forbidden_origin`. The origin
 list is never a wildcard and credentialed CORS is not enabled.
 
 A client can point at a remote server explicitly. The endpoint is one
-canonical origin: a loopback endpoint may use `http` or `https`, a remote
-endpoint must use `https` — a remote plaintext `http` endpoint is refused,
-because the session token would travel unencrypted. Credentials, a query, a
-fragment, a path and any ambiguous spelling are refused as well. The endpoint
+canonical origin: a loopback endpoint may use `http` or `https`, and a
+different-origin remote endpoint must use `https`. A hosted HTTP Web page may
+use its own exact origin. Credentials, a query, a fragment, a path and any
+ambiguous spelling are refused as well. The endpoint
 is configurable while no account is signed in; changing it supersedes a
 pending sign-in and clears the account state, so a stale session never
 survives a switch to another server. The event stream follows the endpoint's
-transport, so a remote endpoint is reached over `wss`.
+transport: HTTPS uses `wss`, and HTTP uses `ws`.
 
-A browser page keeps talking to its own origin whenever that origin is usable:
-a loopback page rides the local proxy, an `https` page rides its own secure
-origin, and any other page (a remote plaintext page, or the `tauri://` window)
-falls back to the local loopback server until the operator configures an
-endpoint. The Tauri content-security policy allows `https:` and `wss:`
+An HTTP or HTTPS browser page keeps talking to its own canonical origin:
+a loopback development page rides the local proxy, and hosted Web uses the same
+origin for its API. Packaged native origins (`tauri://localhost` and the
+`http(s)://tauri.localhost` virtual host), opaque origins and absent origins fall
+back to the local loopback server until the operator configures an endpoint.
+The Tauri content-security policy allows `https:` and `wss:`
 connections so a configured remote endpoint works, while remote plaintext
 `http`/`ws` stays blocked and no insecure script source is permitted.
 
 An explicit remote endpoint is still a demonstration path: the server has no
-TLS of its own, so a TLS terminator belongs in front of a non-loopback bind,
-and sign-in remains a real RTX account and password without additional auth
-hardening.
+TLS of its own, so use a TLS terminator before sending credentials over an
+untrusted network. Sign-in remains a real RTX account and password without
+additional auth hardening.
 
 A plain-HTTP page origin is not a browser secure context, so
 `crypto.randomUUID` is absent there; the Vite harness injects a small Web

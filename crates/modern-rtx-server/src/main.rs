@@ -19,6 +19,8 @@ use modern_rtx_server::state::{AppState, Config, DEFAULT_BIND, parse_allowed_ori
 const ENV_DATABASE_URL: &str = "DATABASE_URL";
 /// Environment variable that names the attachment root when the flag is absent.
 const ENV_ATTACHMENTS_DIR: &str = "MODERN_RTX_ATTACHMENTS_DIR";
+const ENV_WEB_ROOT: &str = "MODERN_RTX_WEB_ROOT";
+const ENV_ALLOW_ORIGIN: &str = "MODERN_RTX_ALLOW_ORIGIN";
 /// Default attachment root, relative to the working directory.
 const DEFAULT_ATTACHMENTS_DIR: &str = "data/attachments";
 
@@ -41,6 +43,11 @@ struct Cli {
     /// unset. The database and this directory belong to the same backup set.
     #[arg(long, value_name = "PATH")]
     attachments_dir: Option<PathBuf>,
+    /// Serve the Web frontend from this directory. Defaults to
+    /// `MODERN_RTX_WEB_ROOT` when that variable is set. The directory must
+    /// contain `index.html`.
+    #[arg(long, value_name = "PATH")]
+    web_root: Option<PathBuf>,
     /// Additional exact browser origin allowed on the HTTP and WebSocket
     /// surfaces, repeatable (for example `https://modern-rtx.example.com`).
     /// The origins are compared exactly and are the only ones that may call
@@ -113,10 +120,27 @@ fn main() {
         })
         .unwrap_or_else(|| PathBuf::from(DEFAULT_ATTACHMENTS_DIR));
 
+    let web_root = cli.web_root.clone().or_else(|| {
+        std::env::var_os(ENV_WEB_ROOT)
+            .map(PathBuf::from)
+            .filter(|path| !path.as_os_str().is_empty())
+    });
+    if let Some(root) = web_root.as_ref()
+        && (!root.is_dir() || !root.join("index.html").is_file())
+    {
+        eprintln!(
+            "invalid --web-root: `{}` must be a directory containing index.html",
+            root.display()
+        );
+        std::process::exit(2);
+    }
+
     let mut config = Config {
         rtx_endpoint: Some(rtx_endpoint),
+        web_root,
         ..Config::default()
     };
+    let mut lan_opt_in = !cli.allow_origin.is_empty();
     for raw in &cli.allow_origin {
         match parse_allowed_origin(raw) {
             Ok(origin) => {
@@ -134,7 +158,30 @@ fn main() {
             }
         }
     }
-    let lan_opt_in = !cli.allow_origin.is_empty();
+    if let Ok(raw) = std::env::var(ENV_ALLOW_ORIGIN) {
+        for raw in raw.split(',') {
+            let raw = raw.trim();
+            if raw.is_empty() {
+                continue;
+            }
+            lan_opt_in = true;
+            match parse_allowed_origin(raw) {
+                Ok(origin) => {
+                    if !config
+                        .allowed_origins
+                        .iter()
+                        .any(|existing| existing == &origin)
+                    {
+                        config.allowed_origins.push(origin);
+                    }
+                }
+                Err(error) => {
+                    eprintln!("invalid {ENV_ALLOW_ORIGIN}: {error}");
+                    std::process::exit(2);
+                }
+            }
+        }
+    }
 
     // The diagnostic flags are read once here, never per frame or per request:
     // the gateway only sees the resolved values.

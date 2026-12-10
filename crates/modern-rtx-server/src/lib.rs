@@ -26,8 +26,10 @@ pub use error::ApiError;
 pub use state::{AppState, Config, Shared};
 
 use axum::Router;
+use axum::http::StatusCode;
 use axum::middleware;
-use axum::routing::get;
+use axum::routing::{any, get};
+use tower_http::services::ServeDir;
 
 /// Build the full application router (HTTP routes + WebSocket upgrade).
 pub fn build_router(state: Shared) -> Router {
@@ -41,6 +43,15 @@ pub fn build_router(state: Shared) -> Router {
     #[cfg(feature = "dev-mock")]
     let router = if state.is_dev_mock() {
         router.merge(routes::dev_routes())
+    } else {
+        router
+    };
+    let router = if let Some(web_root) = state.config.web_root.as_ref() {
+        router
+            .route("/v1", any(|| async { StatusCode::NOT_FOUND }))
+            .route("/v1/", any(|| async { StatusCode::NOT_FOUND }))
+            .route("/v1/{*rest}", any(|| async { StatusCode::NOT_FOUND }))
+            .fallback_service(ServeDir::new(web_root.as_path()))
     } else {
         router
     };
