@@ -274,7 +274,6 @@ describe('ChatPanel RTX connection banner', () => {
     expect(banner).toHaveTextContent('RTX 未连接，暂时无法收发消息')
     expect(screen.getByTestId('rtx-relogin')).toHaveTextContent('重新登录')
     expect(screen.getByTestId('composer-input')).toBeDisabled()
-    expect(screen.getByTestId('composer-hint')).toHaveTextContent('RTX 未连接，暂时无法发送消息')
   })
 
   it('shows neither the banner nor a disabled composer while the RTX connection is held', () => {

@@ -5,7 +5,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { chatCopy, composerCopy } from '@/copy'
+import { chatCopy } from '@/copy'
 import { chatService } from '@/hooks/useChatService'
 import type { ChatSnapshot } from '@/services/chatService'
 import { relativeTime } from '@/services/relativeTime'
@@ -570,7 +570,6 @@ export function ChatPanel({ snapshot }: { snapshot: ChatSnapshot }) {
         >
           <Composer
             disabled={!connected || snapshot.peer === null || rtxDisconnected}
-            hint={rtxDisconnected ? composerCopy.rtxDisconnected : undefined}
           />
         </div>
       </div>

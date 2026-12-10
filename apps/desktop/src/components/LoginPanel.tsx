@@ -47,10 +47,6 @@ export function LoginPanel({ snapshot }: { snapshot: ChatSnapshot }) {
       <Card className="my-auto w-full max-w-md" data-testid="login-panel">
         <CardContent className="flex flex-col gap-4 pt-6">
           <form className="flex flex-col gap-4" onSubmit={submitRtx} data-testid="rtx-signin-form">
-            <div className="flex flex-col gap-1">
-              <span className="text-sm font-medium">{loginCopy.title}</span>
-            </div>
-
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="signin-account">{loginCopy.accountLabel}</Label>
               <Input

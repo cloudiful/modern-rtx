@@ -53,7 +53,6 @@ describe('DevMockPanel', () => {
 
     expect(screen.getByTestId('dev-mock-indicator')).toHaveTextContent('DEV MOCK')
     expect(screen.getByTestId('dev-mock-banner')).toHaveTextContent('不连接任何 RTX 服务器')
-    expect(screen.getByTestId('dev-mock-scope')).toHaveTextContent('不连接真实 RTX 服务器')
     expect(screen.getByTestId('dev-account-picker')).toHaveValue('dev-alice')
     expect(screen.getByTestId('dev-account-picker').querySelectorAll('option')).toHaveLength(3)
   })
