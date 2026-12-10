@@ -1,5 +1,5 @@
 use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
 use time::OffsetDateTime;
 
 use super::super::{AccountRecord, Realm, StoreError};
@@ -49,19 +49,6 @@ impl PostgresStore {
             .map_err(backend)?
             .map(record)
             .transpose()
-    }
-
-    pub async fn list_accounts(&self) -> Result<Vec<AccountRecord>, StoreError> {
-        let mut records = account::Entity::find()
-            .order_by_asc(account::Column::Id)
-            .all(&self.db)
-            .await
-            .map_err(backend)?
-            .into_iter()
-            .map(record)
-            .collect::<Result<Vec<_>, _>>()?;
-        records.sort_unstable_by(|a, b| a.user_id.cmp(&b.user_id));
-        Ok(records)
     }
 
     pub async fn set_enrolled(&self, user_id: &str, now: OffsetDateTime) -> Result<(), StoreError> {

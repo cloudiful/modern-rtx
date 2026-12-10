@@ -1273,8 +1273,10 @@ export class ChatService {
     if (cached) return cached
     const session = this.snapshot.session
     if (!session) return null
+    const gen = this.generation
     try {
       const blob = await this.adapter.loadMessageImage(session, messageId)
+      if (!this.isSameSession(gen, session)) return null
       const url = URL.createObjectURL(blob)
       this.imageUrls.set(messageId, url)
       return url

@@ -181,16 +181,6 @@ pub enum StoreError {
     /// password (the config has no password field at all).
     #[error("invalid legacy configuration: {0}")]
     InvalidLegacyConfig(String),
-    /// A foreign key constraint was violated: the write referenced a row that
-    /// does not exist.
-    ///
-    /// This is a programming error — the caller wrote a row referencing an
-    /// account the store does not know — not a client mistake, so it must
-    /// never become a client-facing 4xx. It is a distinct variant so the
-    /// failure is identifiable in the logs instead of collapsing into an
-    /// opaque backend string.
-    #[error("foreign key constraint violated: {0}")]
-    ForeignKeyViolation(String),
     /// The backend itself failed (I/O, lock poisoning, SQLite error).
     #[error("store backend failure: {0}")]
     Backend(String),
@@ -908,9 +898,6 @@ pub trait Store: Send + Sync {
     /// Looks an account up by id.
     async fn account(&self, user_id: &str) -> Result<Option<AccountRecord>, StoreError>;
 
-    /// Every stored account, ordered by id.
-    async fn list_accounts(&self) -> Result<Vec<AccountRecord>, StoreError>;
-
     /// Marks an existing account as activated in the native system.
     ///
     /// # Errors
@@ -1216,18 +1203,6 @@ pub trait Store: Send + Sync {
     /// Reads the legacy RTX binding of an account.
     async fn legacy_binding(&self, user_id: &str) -> Result<Option<LegacyBinding>, StoreError>;
 
-    /// Writes the legacy RTX binding of an existing account.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError::NotFound`] if the account was never upserted, because the
-    /// binding is a foreign-key-owned row, not an account of its own.
-    async fn set_legacy_binding(
-        &self,
-        user_id: &str,
-        binding: LegacyBinding,
-    ) -> Result<(), StoreError>;
-
     /// Clears the legacy RTX binding columns of an account; returns whether a
     /// binding existed.
     async fn clear_legacy_binding(&self, user_id: &str) -> Result<bool, StoreError>;
@@ -1272,10 +1247,6 @@ pub trait Store: Send + Sync {
         config: LegacyConfig,
         now: OffsetDateTime,
     ) -> Result<(), StoreError>;
-
-    /// Deletes the legacy RTX configuration row of an account; returns whether
-    /// a row existed.
-    async fn delete_legacy_config(&self, user_id: &str) -> Result<bool, StoreError>;
 
     /// Persists the credential binding and the legacy configuration of one web
     /// account in a single transaction.
