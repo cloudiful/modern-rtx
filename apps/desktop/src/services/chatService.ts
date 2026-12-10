@@ -126,6 +126,10 @@ export class ChatService {
   private unsubscribe: (() => void) | null = null
   private generation = 0
   private readonly imageUrls = new Map<string, string>()
+  private readonly imageLoads = new Map<
+    string,
+    { generation: number; promise: Promise<string | null> }
+  >()
   private historySeq = 0
   private contactsSeq = 0
   private appliedContactsSeq = 0
@@ -467,9 +471,11 @@ export class ChatService {
       void this.adapter.disconnect()
       return false
     }
+    const previous = this.snapshot.session
     // A different account never inherits the previous account's directory.
-    const replaced = this.snapshot.session?.user.user_id !== created.user.user_id
+    const replaced = previous?.user.user_id !== created.user.user_id
     if (replaced) this.directoryCohort += 1
+    if (previous && (replaced || previous.token !== created.token)) this.releaseImages()
     this.update({
       session: created,
       signedIn: true,
@@ -1085,6 +1091,11 @@ export class ChatService {
     this.reset()
   }
 
+  private releaseImages(): void {
+    for (const url of this.imageUrls.values()) URL.revokeObjectURL(url)
+    this.imageUrls.clear()
+  }
+
   private reset(): void {
     this.wasConnected = false
     this.historySeq += 1
@@ -1095,8 +1106,7 @@ export class ChatService {
     this.directoryScan = null
     // A session change makes every in-flight directory answer stale.
     this.directoryCohort += 1
-    for (const url of this.imageUrls.values()) URL.revokeObjectURL(url)
-    this.imageUrls.clear()
+    this.releaseImages()
     this.update({
       session: null,
       signedIn: false,
@@ -1274,14 +1284,27 @@ export class ChatService {
     const session = this.snapshot.session
     if (!session) return null
     const gen = this.generation
+    const pending = this.imageLoads.get(messageId)
+    if (pending?.generation === gen) return pending.promise
+    const entry = {
+      generation: gen,
+      promise: (async () => {
+        try {
+          const blob = await this.adapter.loadMessageImage(session, messageId)
+          if (!this.isSameSession(gen, session)) return null
+          const url = URL.createObjectURL(blob)
+          this.imageUrls.set(messageId, url)
+          return url
+        } catch {
+          return null
+        }
+      })(),
+    }
+    this.imageLoads.set(messageId, entry)
     try {
-      const blob = await this.adapter.loadMessageImage(session, messageId)
-      if (!this.isSameSession(gen, session)) return null
-      const url = URL.createObjectURL(blob)
-      this.imageUrls.set(messageId, url)
-      return url
-    } catch {
-      return null
+      return await entry.promise
+    } finally {
+      if (this.imageLoads.get(messageId) === entry) this.imageLoads.delete(messageId)
     }
   }
 
