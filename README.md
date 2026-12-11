@@ -137,9 +137,43 @@ real credentials with the development mock.
 The server binds loopback by default. An explicit non-loopback `--bind` is
 accepted for a deliberate remote setup, and the client can then be pointed at
 that server from the endpoint field in the header, while no account is signed
-in. A remote endpoint must be `https`: the client refuses a remote plaintext
-`http` endpoint, and the server has no TLS of its own, so a TLS terminator
-belongs in front of it.
+in. A different-origin remote endpoint must be `https`; a hosted HTTP or HTTPS
+Web page uses its own origin by default. The server has no TLS of its own, so use
+a TLS terminator before sending real credentials over an untrusted network.
+
+## Server + Web container
+
+The `linux/amd64` image contains the server and built Web client, not PostgreSQL,
+credentials or the development mock. Stable `v*` tag pushes publish
+`ghcr.io/cloudiful/modern-rtx:<version>` and `:latest`; select a published version:
+
+```bash
+export DATABASE_URL='postgres://user:password@postgres.example:5432/modern_rtx?sslmode=require'
+export MODERN_RTX_HOST='rtx.example'
+export MODERN_RTX_ALLOW_ORIGIN='https://modern-rtx.example.com'
+IMAGE=ghcr.io/cloudiful/modern-rtx:0.1.0
+docker pull "$IMAGE"
+docker volume create modern-rtx-data
+docker run -d --name modern-rtx --read-only -p 8787:8787 \
+  --mount type=volume,source=modern-rtx-data,target=/data \
+  -e DATABASE_URL -e MODERN_RTX_HOST -e MODERN_RTX_PORT=8000 \
+  -e MODERN_RTX_ALLOW_ORIGIN "$IMAGE"
+```
+
+Use your own external database URL and RTX upstream. `MODERN_RTX_HOST` and
+`MODERN_RTX_PORT` select the RTX server, not the container's HTTP listener on
+`8787`. Set `MODERN_RTX_ALLOW_ORIGIN` to the exact public page origin, including
+its port when non-default. Open that origin at `/`: HTTP same-origin works on a
+trusted network, or use an HTTPS reverse proxy forwarding both HTTP and
+WebSocket traffic to the container.
+
+Persist `/data` alongside PostgreSQL backups. A named volume initializes the
+attachment directory for UID/GID `10001:10001`; for a bind mount, create its
+`attachments` subdirectory with that ownership and write permission. The binary,
+Web assets and license remain root-owned and readable, not runtime-writable.
+Tini forwards termination signals; the server does not promise graceful request
+draining. A new GHCR package may initially be private: set its visibility to
+public in GitHub Packages if anonymous pulls are wanted.
 
 ## Optional desktop shell
 
@@ -179,12 +213,18 @@ types come from `protocol/native-openapi.json`.
 
 ## Release packaging
 
-`.github/workflows/release.yml` builds the separate release assets and, only for
-a `v*` tag push, publishes one coordinated GitHub release with checksums. A
-manual `workflow_dispatch` run validates and builds without creating or
-rewriting a release. GitHub-hosted runs need a GitHub copy of this repository;
-the current Forgejo remote has no such mirror, so no hosted workflow run or
-Windows-native execution has been performed from this checkout.
+`.github/workflows/release.yml` runs only for `v*` tag pushes and manual
+`workflow_dispatch`, not main or pull-request updates. It builds the Web assets,
+server archives, Windows installer and server+Web image, then smokes the image
+against an isolated runner-owned PostgreSQL database. The test and lint commands
+above remain local gates, not release-CI jobs. Only a tag push publishes the GHCR
+version and `latest` aliases and the GitHub release with checksums; a manual run
+never logs in to GHCR, pushes images or creates a release. Image pushes and
+GitHub release creation are not transactional, with no automatic rollback.
+
+The GitHub workflow target is [cloudiful/modern-rtx](https://github.com/cloudiful/modern-rtx).
+Local source checks do not prove a successful hosted container or Windows build;
+inspect the workflow run for the exact source revision.
 
 Before building, every manifest must agree on one version and a tag must match
 it apart from an optional leading `v`:
@@ -204,8 +244,8 @@ The workflow produces exactly these payloads and `SHA256SUMS`:
   installer for the Tauri client. Windows only; there is no Linux or macOS
   client asset.
 
-No backend, database, credentials or frontend bundle is included in a server
-archive. The installer does not sign code and has no updater: Windows
+No database, credentials or frontend bundle is included in a server archive.
+The installer does not sign code and has no updater: Windows
 SmartScreen may warn, and the default WebView2 bootstrapper downloads the
 runtime during installation, so installation needs network access. The Tauri
 icon is the Lucide `messages-square` icon (ISC); its upstream license is bundled

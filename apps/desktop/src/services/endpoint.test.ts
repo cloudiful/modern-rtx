@@ -53,9 +53,12 @@ describe('parseEndpoint', () => {
     })
   })
 
-  it('refuses a remote plaintext http origin', () => {
+  it('accepts remote plaintext http only for the current page origin', () => {
     expect(() => parseEndpoint('http://modern-rtx.example.com')).toThrow(/https/)
-    expect(() => parseEndpoint(LAN)).toThrow(/https/)
+    expect(parseEndpoint(LAN, context(LAN, null))).toEqual({
+      http: LAN,
+      ws: 'ws://203.0.113.13:1420',
+    })
   })
 
   it('refuses an ambiguous or non-canonical spelling', () => {
@@ -73,13 +76,13 @@ describe('defaultEndpoint', () => {
     expect(defaultEndpoint(context(REMOTE, null))).toBe(REMOTE)
   })
 
-  it('falls back to the local loopback server otherwise', () => {
+  it('uses the HTTP page origin or falls back when no origin is available', () => {
     // No page origin at all.
     expect(defaultEndpoint(context(null, null))).toBe('http://127.0.0.1:8787')
-    // A remote plaintext page cannot be the endpoint.
-    expect(defaultEndpoint(context(LAN, null))).toBe('http://127.0.0.1:8787')
-    // A configured plaintext LAN origin is not honoured either.
-    expect(defaultEndpoint(context(LAN, LAN))).toBe('http://127.0.0.1:8787')
+    // A remote plaintext page uses its own origin.
+    expect(defaultEndpoint(context(LAN, null))).toBe(LAN)
+    // The configured LAN origin does not change the same-origin default.
+    expect(defaultEndpoint(context(LAN, LAN))).toBe(LAN)
   })
 
   it('honours a configured secure origin only for its own page origin', () => {
