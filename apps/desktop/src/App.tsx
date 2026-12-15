@@ -1,4 +1,5 @@
 import { Settings } from 'lucide-react'
+import { LoadingState } from '@cloudiful/ui/feedback'
 import { useEffect, useRef, useState } from 'react'
 
 import { ChatPanel } from '@/components/ChatPanel'
@@ -45,6 +46,8 @@ function EndpointControl({ snapshot }: { snapshot: ChatSnapshot }) {
       <div className="flex w-full min-w-0 items-center gap-2">
         <Input
           id="server-endpoint"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? 'endpoint-error' : undefined}
           aria-label={settingsCopy.endpoint}
           className="min-w-0 flex-1"
           data-testid="endpoint-input"
@@ -66,7 +69,7 @@ function EndpointControl({ snapshot }: { snapshot: ChatSnapshot }) {
         </Button>
       </div>
       {error && (
-        <span className="text-xs text-destructive" data-testid="endpoint-error">
+        <span id="endpoint-error" role="alert" className="text-xs text-destructive" data-testid="endpoint-error">
           {error}
         </span>
       )}
@@ -120,9 +123,9 @@ export function AppShell({
       </header>
       <main className="flex min-h-0 flex-1 flex-col">
         {snapshot.restoring && !snapshot.signedIn ? (
-          <p className="mx-auto mt-6 text-sm text-muted-foreground" data-testid="restoring-session">
-            {appCopy.restoring}
-          </p>
+          <div className="mx-auto mt-6" data-testid="restoring-session">
+            <LoadingState>{appCopy.restoring}</LoadingState>
+          </div>
         ) : snapshot.signedIn ? (
           <>
             <ChatPanel snapshot={snapshot} />

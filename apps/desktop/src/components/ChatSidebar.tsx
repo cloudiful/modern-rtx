@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 
 import { Input } from '@cloudiful/ui/controls'
+import { EmptyState } from '@cloudiful/ui/feedback'
 import { Button } from '@/components/ui/button'
 import { chatCopy } from '@/copy'
 import { chatService } from '@/hooks/useChatService'
@@ -189,9 +190,9 @@ export function ChatSidebar({ snapshot }: { snapshot: ChatSnapshot }) {
               </ul>
             </section>
           ) : (
-            <p className="px-1 text-xs text-muted-foreground" data-testid="conversations-empty">
-              {chatCopy.conversationsEmpty}
-            </p>
+            <div className="px-1" data-testid="conversations-empty">
+              <EmptyState density="compact">{chatCopy.conversationsEmpty}</EmptyState>
+            </div>
           )}
         </div>
       </div>
@@ -341,12 +342,9 @@ export function ChatSidebar({ snapshot }: { snapshot: ChatSnapshot }) {
             )}
 
             {rtxContacts.length === 0 && manualContacts.length === 0 && (
-              <p
-                className="px-1 text-xs text-muted-foreground"
-                data-testid="contacts-empty"
-              >
-                {chatCopy.contactsEmpty}
-              </p>
+              <div className="px-1" data-testid="contacts-empty">
+                <EmptyState density="compact">{chatCopy.contactsEmpty}</EmptyState>
+              </div>
             )}
           </div>
         </div>

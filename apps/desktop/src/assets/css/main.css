@@ -3,6 +3,9 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 @import "@cloudiful/ui/controls.css";
+@import "@cloudiful/ui/feedback.css";
+@import "@cloudiful/ui/form.css";
+@import "@cloudiful/ui/overlay.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -129,6 +132,49 @@
     --cfui-muted: var(--muted-foreground);
     --cfui-radius: var(--radius);
     --cfui-font-sans: var(--font-sans);
+  }
+  .cfui-feedback[data-tone='danger'] {
+    --cfui-tone: var(--destructive);
+  }
+  .cfui-field-error {
+    color: var(--destructive);
+  }
+  .cfui-field > label {
+    font-weight: 500;
+  }
+  .settings-page {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .settings-frame {
+    display: contents;
+    color-scheme: inherit;
+  }
+  .settings-frame .cfui-frame-header {
+    align-items: center;
+    padding-right: 16px;
+  }
+  .settings-frame .cfui-frame-body {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--border);
+    margin: 0;
+    padding: 0;
+  }
+  .settings-frame .cfui-settings {
+    gap: 0;
+  }
+  .settings-frame .cfui-settings > * + * {
+    border-top: 1px solid var(--border);
+  }
+  .settings-frame .cfui-field-body {
+    justify-items: stretch;
+  }
+  @media (min-width: 640px) {
+    .settings-frame .cfui-field[data-layout='row'] {
+      grid-template-columns: 8rem minmax(0, 1fr);
+      gap: 16px;
+    }
   }
   .cfui-control-button, .cfui-control-field, .cfui-control-label {
     min-height: 0;

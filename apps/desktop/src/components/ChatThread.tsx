@@ -1,4 +1,4 @@
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Alert } from '@cloudiful/ui/feedback'
 import { Badge } from '@cloudiful/ui/controls'
 import { Button } from '@/components/ui/button'
 import { chatCopy } from '@/copy'
@@ -118,16 +118,13 @@ export function ChatThread({ snapshot }: { snapshot: ChatSnapshot }) {
       {(snapshot.error || snapshot.catchUpError) && (
         <div className="flex shrink-0 flex-col gap-2 px-4 pt-3">
           {snapshot.error && (
-            <Alert variant="destructive" data-testid="chat-error">
-              <AlertTitle>{chatCopy.problemTitle}</AlertTitle>
-              <AlertDescription>{snapshot.error}</AlertDescription>
-            </Alert>
+            <div data-testid="chat-error">
+              <Alert tone="danger" title={chatCopy.problemTitle}>{snapshot.error}</Alert>
+            </div>
           )}
           {snapshot.catchUpError && (
-            <Alert variant="destructive" data-testid="catchup-error">
-              <AlertTitle>{chatCopy.catchUpTitle}</AlertTitle>
-              <AlertDescription className="flex flex-col gap-2">
-                <span>{snapshot.catchUpError}</span>
+            <div data-testid="catchup-error">
+              <Alert tone="danger" title={chatCopy.catchUpTitle} action={
                 <Button
                   type="button"
                   size="sm"
@@ -138,8 +135,10 @@ export function ChatThread({ snapshot }: { snapshot: ChatSnapshot }) {
                 >
                   {chatCopy.retry}
                 </Button>
-              </AlertDescription>
-            </Alert>
+              }>
+                {snapshot.catchUpError}
+              </Alert>
+            </div>
           )}
         </div>
       )}
