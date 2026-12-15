@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { Alert } from '@cloudiful/ui/feedback'
 import { Badge, Label } from '@cloudiful/ui/controls'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -75,10 +75,9 @@ export function DevMockPanel({
           </form>
 
           {snapshot.error && (
-            <Alert variant="destructive" data-testid="dev-login-error">
-              <AlertTitle>{loginCopy.errorTitle}</AlertTitle>
-              <AlertDescription>{snapshot.error}</AlertDescription>
-            </Alert>
+            <div data-testid="dev-login-error">
+              <Alert tone="danger" title={loginCopy.errorTitle}>{snapshot.error}</Alert>
+            </div>
           )}
         </CardContent>
       </Card>

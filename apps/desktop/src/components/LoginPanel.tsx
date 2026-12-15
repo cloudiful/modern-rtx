@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
 
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Input, Label } from '@cloudiful/ui/controls'
+import { Alert } from '@cloudiful/ui/feedback'
+import { FormField } from '@cloudiful/ui/form'
+import { Input } from '@cloudiful/ui/controls'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { loginCopy } from '@/copy'
@@ -46,41 +47,34 @@ export function LoginPanel({ snapshot }: { snapshot: ChatSnapshot }) {
       <Card className="my-auto w-full max-w-md" data-testid="login-panel">
         <CardContent className="flex flex-col gap-4 pt-6">
           <form className="flex flex-col gap-4" onSubmit={submitRtx} data-testid="rtx-signin-form">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="signin-account">{loginCopy.accountLabel}</Label>
+            <FormField label={loginCopy.accountLabel} htmlFor="signin-account" errorId="account-error"
+              error={fieldErrors.rtxAccount && <span data-testid="signin-account-error">{fieldErrors.rtxAccount}</span>}>
+
               <Input
                 id="signin-account"
                 data-testid="signin-account"
                 value={draft.rtxAccount}
                 placeholder={loginCopy.accountPlaceholder}
                 autoComplete="username"
+                aria-describedby={fieldErrors.rtxAccount ? 'account-error' : undefined}
                 aria-invalid={fieldErrors.rtxAccount ? true : undefined}
                 onChange={(event) => patch('rtxAccount', event.target.value)}
               />
-              {fieldErrors.rtxAccount && (
-                <p className="text-xs text-destructive" data-testid="signin-account-error">
-                  {fieldErrors.rtxAccount}
-                </p>
-              )}
-            </div>
+            </FormField>
 
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="signin-password">{loginCopy.passwordLabel}</Label>
+            <FormField label={loginCopy.passwordLabel} htmlFor="signin-password" errorId="password-error"
+              error={fieldErrors.password && <span data-testid="signin-password-error">{fieldErrors.password}</span>}>
               <Input
                 id="signin-password"
                 data-testid="signin-password"
                 type="password"
                 value={draft.password}
                 autoComplete="current-password"
+                aria-describedby={fieldErrors.password ? 'password-error' : undefined}
                 aria-invalid={fieldErrors.password ? true : undefined}
                 onChange={(event) => patch('password', event.target.value)}
               />
-              {fieldErrors.password && (
-                <p className="text-xs text-destructive" data-testid="signin-password-error">
-                  {fieldErrors.password}
-                </p>
-              )}
-            </div>
+            </FormField>
 
             <Button data-testid="rtx-signin-button" type="submit" disabled={busy}>
               {busy ? loginCopy.signingIn : loginCopy.submit}
@@ -88,10 +82,9 @@ export function LoginPanel({ snapshot }: { snapshot: ChatSnapshot }) {
           </form>
 
           {snapshot.error && (
-            <Alert variant="destructive" data-testid="login-error">
-              <AlertTitle>{loginCopy.errorTitle}</AlertTitle>
-              <AlertDescription>{snapshot.error}</AlertDescription>
-            </Alert>
+            <div data-testid="login-error">
+              <Alert tone="danger" title={loginCopy.errorTitle}>{snapshot.error}</Alert>
+            </div>
           )}
         </CardContent>
       </Card>

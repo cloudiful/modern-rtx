@@ -4,7 +4,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { DevMockControls } from '@/components/DevMockControls'
 import { SidebarTabs } from '@/components/SidebarTabs'
 import { ThemeToggle } from '@/components/ThemeToggle'
-import { Badge, Label } from '@cloudiful/ui/controls'
+import { Badge } from '@cloudiful/ui/controls'
+import { FormField, SettingsSection } from '@cloudiful/ui/form'
+import { DialogFrame } from '@cloudiful/ui/overlay'
+import { Alert } from '@cloudiful/ui/feedback'
 import { Button } from '@/components/ui/button'
 import { chatCopy, devMockCopy, settingsCopy } from '@/copy'
 import { chatService } from '@/hooks/useChatService'
@@ -25,13 +28,16 @@ function SettingsRow({
   htmlFor?: string
   children: ReactNode
 }) {
+  if (htmlFor) {
+    return (
+      <div className="px-3 py-2.5">
+        <FormField layout="row" label={label} htmlFor={htmlFor}>{children}</FormField>
+      </div>
+    )
+  }
   return (
     <div className="grid gap-1.5 px-3 py-2.5 sm:grid-cols-[8rem_1fr] sm:items-center sm:gap-4">
-      {htmlFor ? (
-        <Label htmlFor={htmlFor} className="text-sm font-medium">{label}</Label>
-      ) : (
-        <span className="text-sm font-medium">{label}</span>
-      )}
+      <span className="text-sm font-medium">{label}</span>
       <div className="min-w-0">{children}</div>
     </div>
   )
@@ -58,7 +64,8 @@ export function SettingsPage({ snapshot, devMock, endpointControl, onBack }: {
   const activeCategory: SettingsCategory = developerAvailable ? category : 'general'
 
   const general = (
-    <div className="divide-y rounded-lg border" data-testid="settings-general">
+    <div className="rounded-lg border" data-testid="settings-general">
+      <SettingsSection>
       <SettingsRow label={settingsCopy.appearance}>
         <ThemeToggle showLabels />
       </SettingsRow>
@@ -83,23 +90,24 @@ export function SettingsPage({ snapshot, devMock, endpointControl, onBack }: {
                 <LogOut className="size-4" aria-hidden="true" />{chatCopy.signOut}
               </Button>
             </div>
-            {snapshot.error && <p role="alert" className="text-sm text-destructive">{snapshot.error}</p>}
+            {snapshot.error && <Alert tone="danger" density="compact">{snapshot.error}</Alert>}
           </div>
         </SettingsRow>
       )}
+      </SettingsSection>
     </div>
   )
 
   return (
-    <section className="absolute inset-0 z-10 flex min-h-0 flex-col bg-background" aria-labelledby="settings-title" data-testid="settings-page">
-      <header className="flex shrink-0 items-center gap-3 border-b px-4 py-2">
-        <Button ref={back} variant="ghost" onClick={onBack} aria-label={settingsCopy.back}>
-          <ArrowLeft className="size-4" aria-hidden="true" />
-          {settingsCopy.back}
-        </Button>
-        <h1 id="settings-title" className="text-lg font-semibold">{settingsCopy.title}</h1>
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+    <section className="settings-page absolute inset-0 z-10 bg-background" aria-labelledby="settings-title" data-testid="settings-page"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing) onBack()
+      }}>
+      <Button ref={back} className="my-2 ml-4 mr-3" variant="ghost" onClick={onBack} aria-label={settingsCopy.back}>
+        <ArrowLeft className="size-4" aria-hidden="true" />
+        {settingsCopy.back}
+      </Button>
+      <DialogFrame className="settings-frame" titleId="settings-title" title={settingsCopy.title}>
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
           {developerAvailable && devMock ? (
             <>
@@ -145,7 +153,7 @@ export function SettingsPage({ snapshot, devMock, endpointControl, onBack }: {
             general
           )}
         </div>
-      </div>
+      </DialogFrame>
     </section>
   )
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 
 import { Input } from '@cloudiful/ui/controls'
+import { EmptyState, ErrorState, LoadingState } from '@cloudiful/ui/feedback'
 import { Button } from '@/components/ui/button'
 import { chatCopy } from '@/copy'
 import { chatService } from '@/hooks/useChatService'
@@ -314,19 +315,19 @@ export function DirectoryPanel({
       </div>
 
       {showStatus && (
-        <p
-          className="shrink-0 px-3 pb-1 pt-1.5 text-[0.7rem] text-muted-foreground"
-          data-testid="directory-status"
-        >
-          {error ? (
-            error
+        <div className="shrink-0 px-3" data-testid="directory-status">
+          {error || status?.state === 'failed' ? (
+            <ErrorState density="compact">
+              {error || text.phrase}
+              {!error && text.hint && <span> · {text.hint}</span>}
+            </ErrorState>
           ) : (
-            <>
-              <span>{text.phrase}</span>
-              {text.hint && <span className="text-muted-foreground/80"> · {text.hint}</span>}
-            </>
+            <LoadingState density="compact">
+              {text.phrase}
+              {text.hint && <span> · {text.hint}</span>}
+            </LoadingState>
           )}
-        </p>
+        </div>
       )}
 
       <div
@@ -364,18 +365,18 @@ export function DirectoryPanel({
         </ul>
 
         {!listed && !loading && !error && trimmedQuery !== '' && (
-          <p className="px-1 py-1 text-xs text-muted-foreground" data-testid="directory-no-results">
-            {chatCopy.directoryNoResults}
-          </p>
+          <div className="px-1" data-testid="directory-no-results">
+            <EmptyState density="compact">{chatCopy.directoryNoResults}</EmptyState>
+          </div>
         )}
         {!listed &&
           !loading &&
           !error &&
           trimmedQuery === '' &&
           status?.state !== 'failed' && (
-            <p className="px-1 py-1 text-xs text-muted-foreground" data-testid="directory-empty">
-              {chatCopy.directoryEmpty}
-            </p>
+            <div className="px-1" data-testid="directory-empty">
+              <EmptyState density="compact">{chatCopy.directoryEmpty}</EmptyState>
+            </div>
           )}
 
         {hasMore && (
