@@ -1,8 +1,7 @@
 import { useState } from 'react'
 
+import { Input, Label } from '@cloudiful/ui/controls'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { devMockCopy } from '@/copy'
 import { chatService } from '@/hooks/useChatService'
 import type { ChatSnapshot } from '@/services/chatService'

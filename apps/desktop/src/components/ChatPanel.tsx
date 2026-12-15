@@ -5,7 +5,7 @@ import { ChatThread } from './ChatThread'
 
 export function ChatPanel({ snapshot }: { snapshot: ChatSnapshot }) {
   return (
-    <div className="flex min-h-0 flex-1" data-testid="chat-panel">
+    <div className="flex min-h-0 flex-1 flex-col sm:flex-row" data-testid="chat-panel">
       <ChatSidebar snapshot={snapshot} />
       <ChatThread snapshot={snapshot} />
     </div>

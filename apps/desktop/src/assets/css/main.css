@@ -2,6 +2,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
+@import "@cloudiful/ui/controls.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -115,6 +116,61 @@
     --sidebar-accent-foreground: oklch(0.985 0 0);
     --sidebar-border: oklch(1 0 0 / 10%);
     --sidebar-ring: oklch(0.556 0 0);
+}
+
+@layer components {
+  :root {
+    --cfui-bg: var(--background);
+    --cfui-ink: var(--foreground);
+    --cfui-accent: var(--primary);
+    --cfui-accent-ink: var(--primary-foreground);
+    --cfui-active: var(--secondary);
+    --cfui-line: var(--muted);
+    --cfui-muted: var(--muted-foreground);
+    --cfui-radius: var(--radius);
+    --cfui-font-sans: var(--font-sans);
+  }
+  .cfui-control-button, .cfui-control-field, .cfui-control-label {
+    min-height: 0;
+    min-width: 0;
+    color-scheme: light;
+    @apply text-sm;
+  }
+  .dark :is(.cfui-control-button, .cfui-control-field, .cfui-control-label) {
+    color-scheme: dark;
+  }
+  .cfui-control-label {
+    font-weight: 500;
+  }
+  .cfui-control-tooltip {
+    background: var(--popover);
+    color: var(--popover-foreground);
+    border: 1px solid var(--border);
+    @apply shadow-md;
+  }
+  .cfui-control-field {
+    width: 100%;
+    border-color: var(--input);
+  }
+  input.cfui-control-field {
+    height: 2rem;
+  }
+  .cfui-control-outline {
+    border-color: var(--border);
+  }
+  .cfui-control-button:is(.cfui-control-ghost, .cfui-control-outline):enabled:hover {
+    background: var(--muted);
+  }
+  .cfui-control-field:is([aria-invalid='true'], :user-invalid) {
+    border-color: var(--destructive);
+  }
+  .cfui-control-field:focus-visible {
+    outline-offset: 1px;
+  }
+  .cfui-control-danger, .cfui-control-destructive {
+    color: var(--destructive);
+    background: color-mix(in oklch, var(--destructive) 10%, transparent);
+  }
 }
 
 @layer base {

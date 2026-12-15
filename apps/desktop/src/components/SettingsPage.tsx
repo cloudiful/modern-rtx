@@ -4,9 +4,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { DevMockControls } from '@/components/DevMockControls'
 import { SidebarTabs } from '@/components/SidebarTabs'
 import { ThemeToggle } from '@/components/ThemeToggle'
-import { Badge } from '@/components/ui/badge'
+import { Badge, Label } from '@cloudiful/ui/controls'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
 import { chatCopy, devMockCopy, settingsCopy } from '@/copy'
 import { chatService } from '@/hooks/useChatService'
 import type { ChatSnapshot } from '@/services/chatService'
@@ -134,7 +133,7 @@ export function SettingsPage({ snapshot, devMock, endpointControl, onBack }: {
               >
                 <div className="flex flex-col gap-3">
                   <div className="flex items-center gap-2">
-                    <Badge variant="destructive" data-testid="dev-mock-indicator">
+                    <Badge tone="danger" data-testid="dev-mock-indicator">
                       {devMockCopy.indicator}
                     </Badge>
                   </div>

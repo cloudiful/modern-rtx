@@ -1,8 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 
+import { Input } from '@cloudiful/ui/controls'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { chatCopy } from '@/copy'
 import { chatService } from '@/hooks/useChatService'
 import type { ChatSnapshot } from '@/services/chatService'
@@ -113,7 +113,9 @@ export function ChatSidebar({ snapshot }: { snapshot: ChatSnapshot }) {
 
   return (
     <aside
-      className="flex w-72 max-w-full shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar text-sidebar-foreground"
+      className={`flex w-full shrink-0 flex-col overflow-hidden border-b border-sidebar-border bg-sidebar text-sidebar-foreground sm:w-72 sm:border-r sm:border-b-0 ${
+        view === 'contacts' ? 'max-sm:h-[max(19rem,45%)]' : 'max-sm:h-1/4'
+      }`}
       data-testid="sidebar"
     >
       <div className="shrink-0 border-b border-sidebar-border px-3 py-2">
