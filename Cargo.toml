@@ -7,13 +7,6 @@ members = [
     "crates/modern-rtx-legacy-server",
     "crates/modern-rtx-legacy-transport",
 ]
-default-members = [
-    "crates/modern-rtx-protocol",
-    "crates/modern-rtx-server",
-    "crates/modern-rtx-legacy-protocol",
-    "crates/modern-rtx-legacy-server",
-    "crates/modern-rtx-legacy-transport",
-]
 
 [workspace.package]
 version = "0.1.0"
