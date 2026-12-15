@@ -30,7 +30,7 @@ export function ThemeToggle({ showLabels = false }: { showLabels?: boolean }) {
           className={showLabels ? '' : 'size-7'}
           aria-label={label}
           aria-pressed={mode === option}
-          title={label}
+          hint={showLabels ? undefined : label}
           data-testid={`theme-${option}`}
           onClick={() => setMode(option)}
         >

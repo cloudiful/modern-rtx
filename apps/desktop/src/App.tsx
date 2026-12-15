@@ -5,9 +5,8 @@ import { ChatPanel } from '@/components/ChatPanel'
 import { SettingsPage } from '@/components/SettingsPage'
 import { DevMockPanel } from '@/components/DevMockPanel'
 import { LoginPanel } from '@/components/LoginPanel'
-import { Badge } from '@/components/ui/badge'
+import { Badge, Input } from '@cloudiful/ui/controls'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { appCopy, devMockCopy, settingsCopy } from '@/copy'
 import { effectiveEndpoint, useDevMock } from '@/hooks/useDevMock'
 import { chatService, useChatService } from '@/hooks/useChatService'
@@ -108,13 +107,13 @@ export function AppShell({
             </span>
           )}
           {devMock && (
-            <Badge variant="destructive" data-testid="dev-mock-header-indicator">
+            <Badge tone="danger" data-testid="dev-mock-header-indicator">
               {devMockCopy.indicator}
             </Badge>
           )}
         </div>
         <Button ref={settingsButton} type="button" size="icon" variant="ghost"
-          aria-label={settingsCopy.title} title={settingsCopy.title} data-testid="settings-button"
+          aria-label={settingsCopy.title} hint={settingsCopy.title} data-testid="settings-button"
           onClick={() => setSettingsOpen(true)}>
           <Settings aria-hidden="true" className="size-4" />
         </Button>

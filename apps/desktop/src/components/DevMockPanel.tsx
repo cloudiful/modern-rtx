@@ -1,10 +1,9 @@
 import { useState, type FormEvent } from 'react'
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
+import { Badge, Label } from '@cloudiful/ui/controls'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { Label } from '@/components/ui/label'
 import { devMockCopy, loginCopy } from '@/copy'
 import { chatService } from '@/hooks/useChatService'
 import type { ChatSnapshot } from '@/services/chatService'
@@ -44,7 +43,7 @@ export function DevMockPanel({
       <Card className="my-auto w-full max-w-md" data-testid="dev-mock-panel">
         <CardContent className="flex flex-col gap-4 pt-6">
           <div className="flex flex-col gap-2">
-            <Badge variant="destructive" data-testid="dev-mock-indicator">
+            <Badge tone="danger" data-testid="dev-mock-indicator">
               {devMockCopy.indicator}
             </Badge>
             <p className="text-sm text-muted-foreground" data-testid="dev-mock-banner">

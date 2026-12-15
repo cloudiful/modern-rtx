@@ -10,8 +10,8 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
+import { Input } from '@cloudiful/ui/controls'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { chatCopy } from '@/copy'
 
 import type { SidebarMenuOwner } from './sidebarMenu'

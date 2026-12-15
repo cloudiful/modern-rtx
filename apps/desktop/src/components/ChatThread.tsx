@@ -1,5 +1,5 @@
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Badge } from '@/components/ui/badge'
+import { Badge } from '@cloudiful/ui/controls'
 import { Button } from '@/components/ui/button'
 import { chatCopy } from '@/copy'
 import { chatService } from '@/hooks/useChatService'
@@ -97,8 +97,7 @@ export function ChatThread({ snapshot }: { snapshot: ChatSnapshot }) {
           )}
           {legacyPeer && (
             <Badge
-              variant="outline"
-              className="shrink-0 text-xs font-normal text-muted-foreground"
+              className="shrink-0 border bg-transparent text-xs font-normal text-muted-foreground"
               data-testid="peer-route-badge"
             >
               {chatCopy.legacyGatewayBadge}

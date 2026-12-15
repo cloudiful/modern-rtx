@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 
+import { Input } from '@cloudiful/ui/controls'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { chatCopy } from '@/copy'
 import { chatService } from '@/hooks/useChatService'
 import { DirectoryQueryCoordinator } from '@/services/directoryQuery'

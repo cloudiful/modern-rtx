@@ -1,4 +1,6 @@
 import { StrictMode } from 'react'
+import { TooltipProvider } from '@cloudiful/ui/tooltip'
+import { IconHelp } from './components/ui/button'
 import { createRoot } from 'react-dom/client'
 
 import './assets/css/main.css'
@@ -17,6 +19,10 @@ void chatService.restore()
 
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <TooltipProvider>
+      <IconHelp value={true}>
+        <App />
+      </IconHelp>
+    </TooltipProvider>
   </StrictMode>,
 )

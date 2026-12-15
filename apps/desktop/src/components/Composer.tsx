@@ -9,8 +9,8 @@ import {
 } from 'react'
 import { FileText, Image as ImageIcon, Paperclip, X } from 'lucide-react'
 
+import { Textarea } from '@cloudiful/ui/controls'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
 import { composerCopy } from '@/copy'
 import { chatService } from '@/hooks/useChatService'
 
@@ -270,7 +270,7 @@ export function Composer({ disabled, hint }: ComposerProps) {
               size="icon-xs"
               variant="ghost"
               aria-label={composerCopy.removeImage}
-              title={composerCopy.removeImage}
+              hint={composerCopy.removeImage}
               data-testid="composer-image-remove"
               onClick={dropImage}
             >
@@ -292,7 +292,7 @@ export function Composer({ disabled, hint }: ComposerProps) {
               size="icon-xs"
               variant="ghost"
               aria-label={composerCopy.removeFile}
-              title={composerCopy.removeFile}
+              hint={composerCopy.removeFile}
               data-testid="composer-file-remove"
               onClick={dropFile}
             >
@@ -302,7 +302,7 @@ export function Composer({ disabled, hint }: ComposerProps) {
         )}
         <Textarea
           data-testid="composer-input"
-          className="min-h-20 w-full resize-none border-0 bg-transparent px-2 py-1 shadow-none focus-visible:ring-2 focus-visible:ring-ring/60 dark:bg-transparent"
+          className="field-sizing-content min-h-20 w-full resize-none border-0 bg-transparent px-2 py-1 shadow-none focus-visible:ring-2 focus-visible:ring-ring/60 dark:bg-transparent"
           rows={2}
           placeholder={composerCopy.placeholder}
           value={draft}
@@ -318,7 +318,7 @@ export function Composer({ disabled, hint }: ComposerProps) {
               size="icon"
               variant="ghost"
               aria-label={composerCopy.image}
-              title={composerCopy.image}
+              hint={composerCopy.image}
               data-testid="pick-image-button"
               disabled={disabled || sending}
               onClick={() => input.current?.click()}
@@ -330,7 +330,7 @@ export function Composer({ disabled, hint }: ComposerProps) {
               size="icon"
               variant="ghost"
               aria-label={composerCopy.file}
-              title={composerCopy.file}
+              hint={composerCopy.file}
               data-testid="pick-file-button"
               disabled={disabled || sending}
               onClick={() => fileInput.current?.click()}
