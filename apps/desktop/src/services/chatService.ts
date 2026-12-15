@@ -5,11 +5,8 @@ import { defaultEndpoint, parseEndpoint } from './endpoint'
 import { ApiError } from './nativeAdapter'
 import { signInErrorMessage } from './signIn'
 import type {
-  AdapterCapabilities,
   ChatAdapter,
-  ConnectionState,
   Contact,
-  ConversationSummary,
   DirectoryResponse,
   DirectoryStatus,
   Message,
@@ -20,98 +17,16 @@ import type {
   SessionInfo,
 } from './types'
 
-/** A locally queued message the server has not (yet) accepted. */
-export interface PendingMessage {
-  clientMessageId: string
-  recipientId: string
-  body: string
-  image?: SendMessageImage
-  file?: SendMessageFile
-  /**
-   * Decoded length of `file.data_base64`, captured once when the entry is
-   * queued. The wire payload carries only the base64 text, and the card must
-   * not decode it per render; `undefined` means the payload was not a whole
-   * standard-base64 string, so the UI omits the size instead of guessing.
-   */
-  fileBytes?: number
-  status: 'sending' | 'failed'
-  error?: string
-}
+import type { ChatSnapshot, SendTarget } from './chat/snapshot'
+import { pendingFileBytes } from './chat/pendingFile'
+import { describeError } from './chat/errors'
+import { retirePending } from './chat/pending'
+import { isRelevant, mergeHistory } from './chat/history'
+import { MessageImages } from './chat/images'
+import { DirectoryRequests } from './chat/directory'
+import { mutateContact } from './chat/contacts'
 
-/** Whole standard base64: no embedded padding or stray characters. */
-const STANDARD_BASE64 = /^[A-Za-z0-9+/]*={0,2}$/
-
-/**
- * Decoded byte length of a standard-base64 payload, from its shape alone.
- *
- * Base64 groups four characters into three bytes; only trailing padding
- * shortens the last group. A payload that is not whole standard base64 is
- * reported as `undefined` rather than given a wrong size.
- */
-function decodedBase64Bytes(data: string): number | undefined {
-  if (data === '') return 0
-  if (data.length % 4 !== 0 || !STANDARD_BASE64.test(data)) return undefined
-  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0
-  return (data.length / 4) * 3 - padding
-}
-
-/** Queued-file size for `file`, or `undefined` when it cannot be derived. */
-function pendingFileBytes(file?: SendMessageFile): number | undefined {
-  return file ? decodedBase64Bytes(file.data_base64) : undefined
-}
-
-/**
- * The conversation a send was composed for.
- *
- * Captured before any asynchronous work (reading an image file) so a peer or
- * account switch in between cannot deliver the message somewhere else.
- */
-export interface SendTarget {
-  /** Bearer token of the session the draft was written in. */
-  token: string
-  /** Peer the draft was addressed to. */
-  peer: string
-}
-
-/** Immutable view of the application state consumed by the UI. */
-export interface ChatSnapshot {
-  endpoint: string
-  state: ConnectionState
-  detail: string
-  session: SessionInfo | null
-  contacts: Contact[]
-  conversations: ConversationSummary[]
-  peer: string | null
-  messages: Message[]
-  pending: PendingMessage[]
-  error: string
-  catchUpError: string
-  capabilities: AdapterCapabilities
-  signedIn: boolean
-  /** Whether the server currently holds a live RTX connection for this account. */
-  sessionConnected: boolean
-  /** A persisted session is being revalidated; the sign-in form is not shown yet. */
-  restoring: boolean
-  /**
-   * Bumped whenever the server reports that the account's RTX directory
-   * snapshot changed, so an open directory view refetches its first page.
-   */
-  directoryRevision?: number
-  /**
-   * Display names the directory reported, keyed by account.
-   *
-   * A full listing replaces them, so a member the directory dropped loses its
-   * label; a search page only adds the members it matched.
-   */
-  directoryLabels?: Record<string, string>
-  /** The sync status the last directory read reported, when one ran. */
-  directoryStatus?: DirectoryStatus
-}
-
-function describeError(error: unknown): string {
-  if (error instanceof ApiError) return `${error.code} (${error.status})`
-  return errorCopy.unknown
-}
+export type { ChatSnapshot, PendingMessage, SendTarget } from './chat/snapshot'
 
 /**
  * Framework-neutral application service. It owns the session, contacts,
@@ -125,26 +40,19 @@ export class ChatService {
   private readonly storage: SessionStore
   private unsubscribe: (() => void) | null = null
   private generation = 0
-  private readonly imageUrls = new Map<string, string>()
-  private readonly imageLoads = new Map<
-    string,
-    { generation: number; promise: Promise<string | null> }
-  >()
+  private readonly images = new MessageImages()
+  private readonly directory = new DirectoryRequests({
+    snapshot: () => this.snapshot,
+    generation: () => this.generation,
+    update: (patch) => this.update(patch),
+    isUnauthorized: (cause) => this.isUnauthorized(cause),
+    expire: () => this.expire(),
+  })
   private historySeq = 0
   private contactsSeq = 0
   private appliedContactsSeq = 0
   private conversationsSeq = 0
   private appliedConversationsSeq = 0
-  /** Identifies the newest directory listing; a page of an older one is stale. */
-  private directoryCohort = 0
-  /** Identifies the newest intent to publish the shared directory status. */
-  private directoryStatusIntent = 0
-  /** The partial full-list scan whose pages are being accumulated into labels. */
-  private directoryScan: {
-    generation: number
-    nextOffset: number
-    labels: Record<string, string>
-  } | null = null
   private wasConnected = false
 
   constructor(adapter: ChatAdapter = nativeAdapter, storage: SessionStore = browserSessionStore) {
@@ -203,19 +111,9 @@ export class ChatService {
     this.unsubscribe = null
   }
 
-  private isRelevant(message: Message): boolean {
-    const me = this.snapshot.session?.user.user_id
-    const other = this.snapshot.peer
-    if (!me || !other) return false
-    return (
-      (message.sender_id === me && message.recipient_id === other) ||
-      (message.sender_id === other && message.recipient_id === me)
-    )
-  }
-
   /** Merge a canonical server message; dedupe by server id and clear the matching pending entry. */
   private applyMessage(message: Message): void {
-    const pending = this.retirePending([message], this.snapshot.pending)
+    const pending = retirePending(this.snapshot, [message], this.snapshot.pending)
     const index = this.snapshot.messages.findIndex(
       (existing) => existing.message_id === message.message_id,
     )
@@ -235,7 +133,7 @@ export class ChatService {
       this.update({ messages, pending })
       return
     }
-    if (!this.isRelevant(message)) {
+    if (!isRelevant(this.snapshot, message)) {
       this.update({ pending })
       return
     }
@@ -243,28 +141,6 @@ export class ChatService {
       a.created_at.localeCompare(b.created_at),
     )
     this.update({ messages, pending })
-  }
-
-  /**
-   * Retire own pending sends that a canonical message proves the server accepted.
-   *
-   * Pending entries are always the current session's own sends, so only a
-   * canonical message from the current sender to the current peer with the same
-   * `client_message_id` settles one. Unmatched pending entries and another
-   * sender's message that merely shares a client id are preserved.
-   */
-  private retirePending(canonical: Message[], pending: PendingMessage[]): PendingMessage[] {
-    const me = this.snapshot.session?.user.user_id
-    const peer = this.snapshot.peer
-    if (!me || !peer) return pending
-    const settled = new Set<string>()
-    for (const message of canonical) {
-      if (message.sender_id === me && message.recipient_id === peer) {
-        settled.add(message.client_message_id)
-      }
-    }
-    if (settled.size === 0) return pending
-    return pending.filter((item) => !settled.has(item.clientMessageId))
   }
 
   /**
@@ -276,7 +152,7 @@ export class ChatService {
     this.stopSubscription()
     this.wasConnected = false
     void this.adapter.disconnect()
-    this.directoryCohort += 1
+    this.directory.supersede()
     this.update({
       state: 'idle',
       detail: '',
@@ -295,32 +171,6 @@ export class ChatService {
     } catch {
       return false
     }
-  }
-
-  /**
-   * Union canonical history with live events, dedupe by server id, and retire
-   * own pending sends that the history proves were accepted.
-   */
-  private mergeHistory(loaded: Message[]): void {
-    const byId = new Map<string, Message>()
-    for (const message of this.snapshot.messages) byId.set(message.message_id, message)
-    for (const message of loaded) {
-      if (!this.isRelevant(message)) continue
-      const existing = byId.get(message.message_id)
-      // A history snapshot can be older than a live attachment-ready
-      // announcement for the same row. Keep the image or file that already
-      // arrived; history never carries one.
-      const merged: Message =
-        existing?.image && !message.image
-          ? { ...message, image: existing.image }
-          : existing?.file && !message.file
-            ? { ...message, file: existing.file }
-            : message
-      byId.set(message.message_id, merged)
-    }
-    const messages = [...byId.values()].sort((a, b) => a.created_at.localeCompare(b.created_at))
-    const pending = this.retirePending(loaded, this.snapshot.pending)
-    this.update({ messages, pending })
   }
 
   setEndpoint(value: string): void {
@@ -474,8 +324,8 @@ export class ChatService {
     const previous = this.snapshot.session
     // A different account never inherits the previous account's directory.
     const replaced = previous?.user.user_id !== created.user.user_id
-    if (replaced) this.directoryCohort += 1
-    if (previous && (replaced || previous.token !== created.token)) this.releaseImages()
+    if (replaced) this.directory.supersede()
+    if (previous && (replaced || previous.token !== created.token)) this.images.release()
     this.update({
       session: created,
       signedIn: true,
@@ -485,7 +335,7 @@ export class ChatService {
         ? { directoryRevision: 0, directoryLabels: {}, directoryStatus: undefined }
         : {}),
     })
-    if (replaced) this.directoryScan = null
+    if (replaced) this.directory.scan.clear()
     this.contactsSeq = 0
     this.appliedContactsSeq = 0
     this.conversationsSeq = 0
@@ -581,7 +431,7 @@ export class ChatService {
    * is shown again, because its retained revision no longer matches.
    */
   private invalidateDirectory(): void {
-    this.directoryScan = null
+    this.directory.scan.clear()
     this.update({ directoryRevision: (this.snapshot.directoryRevision ?? 0) + 1 })
   }
 
@@ -594,124 +444,13 @@ export class ChatService {
    * the labels or the status. A `401` only ends the session that made the
    * request. An adapter without directory support yields `null`.
    */
-  async loadDirectory(
+  loadDirectory(
     query: string,
     offset: number,
     limit: number,
     signal?: AbortSignal,
   ): Promise<DirectoryResponse | null> {
-    const session = this.snapshot.session
-    const getDirectory = this.adapter.getDirectory?.bind(this.adapter)
-    if (!session || !getDirectory) return null
-    const gen = this.generation
-    const sessionGeneration = session.generation
-    const trimmed = query.trim()
-    // A first page starts a listing; later pages join the newest one, so a page
-    // of an older listing can never extend or prune the current roster.
-    if (offset === 0) this.directoryCohort += 1
-    const cohort = this.directoryCohort
-    // Every page and refresh is a *new* intent to publish the status, so an
-    // older one that resolves later cannot replace the newer status they agreed
-    // on.
-    const statusIntent = ++this.directoryStatusIntent
-    try {
-      const page = await getDirectory(
-        session,
-        { offset, limit, ...(trimmed ? { q: trimmed } : {}) },
-        signal,
-      )
-      if (cohort !== this.directoryCohort) return null
-      if (!this.directoryRequestCurrent(gen, sessionGeneration, session.token, signal)) return null
-      const labels = { ...(this.snapshot.directoryLabels ?? {}) }
-      for (const entry of page.entries) labels[entry.account] = entry.display_name
-      const statusCurrent = this.directoryStatusCurrent(statusIntent)
-      this.update({
-        directoryLabels: this.applyDirectoryPage(sessionGeneration, trimmed, offset, page, labels),
-        ...(statusCurrent ? { directoryStatus: page.status } : {}),
-      })
-      return page
-    } catch (cause) {
-      if (this.directoryRequestCurrent(gen, sessionGeneration, session.token, signal)) {
-        if (this.isUnauthorized(cause)) void this.expire()
-      }
-      return null
-    }
-  }
-
-  /**
-   * Whether a status write still describes the newest status intent.
-   *
-   * Labels belong to a listing and keep their own cohort; the status is shared
-   * by every page and refresh, so the newest started intent owns it.
-   */
-  private directoryStatusCurrent(intent: number): boolean {
-    return intent === this.directoryStatusIntent
-  }
-
-  /**
-   * Whether a directory response or failure still belongs to the session that
-   * started it.
-   *
-   * Both halves are checked: the service generation catches a sign-out or a
-   * sign-in, and the session generation and token catch a replacement that kept
-   * the generation, so a stale answer never ends the new account's session.
-   */
-  private directoryRequestCurrent(
-    gen: number,
-    sessionGeneration: number,
-    token: string,
-    signal?: AbortSignal,
-  ): boolean {
-    return (
-      gen === this.generation &&
-      this.snapshot.session?.generation === sessionGeneration &&
-      this.snapshot.session?.token === token &&
-      !signal?.aborted
-    )
-  }
-
-  /**
-   * Maintains the directory labels from the pages of one full listing.
-   *
-   * A search page only names the members it matched, so it adds labels and says
-   * nothing about who the directory dropped. A full listing that reaches every
-   * member of the stored snapshot *is* the roster, so its labels replace the
-   * previous set and a deleted member loses its label. A page that does not
-   * continue the open scan (a gap, another session) abandons it instead of
-   * treating a partial list as complete.
-   */
-  private applyDirectoryPage(
-    sessionGeneration: number,
-    query: string,
-    offset: number,
-    page: DirectoryResponse,
-    labels: Record<string, string>,
-  ): Record<string, string> {
-    if (query !== '') {
-      this.directoryScan = null
-      return labels
-    }
-    const current = this.directoryScan
-    const scan =
-      offset === 0
-        ? { generation: sessionGeneration, nextOffset: 0, labels: {} as Record<string, string> }
-        : current &&
-            current.generation === sessionGeneration &&
-            current.nextOffset === offset
-          ? current
-          : null
-    if (!scan) {
-      this.directoryScan = null
-      return labels
-    }
-    for (const entry of page.entries) scan.labels[entry.account] = entry.display_name
-    scan.nextOffset = offset + page.entries.length
-    if (scan.nextOffset < page.status.member_count) {
-      this.directoryScan = scan
-      return labels
-    }
-    this.directoryScan = null
-    return { ...scan.labels }
+    return this.directory.loadDirectory(this.adapter, query, offset, limit, signal)
   }
 
   /**
@@ -723,27 +462,8 @@ export class ChatService {
    * failed or absent adapter reports `null` too; the view then keeps the last
    * status instead of inventing one.
    */
-  async requestDirectoryRefresh(signal?: AbortSignal): Promise<DirectoryStatus | null> {
-    const session = this.snapshot.session
-    const refreshDirectory = this.adapter.refreshDirectory?.bind(this.adapter)
-    if (!session || !refreshDirectory) return null
-    const gen = this.generation
-    const sessionGeneration = session.generation
-    const cohort = this.directoryCohort
-    const statusIntent = ++this.directoryStatusIntent
-    try {
-      const response = await refreshDirectory(session, signal)
-      if (cohort !== this.directoryCohort) return null
-      if (!this.directoryRequestCurrent(gen, sessionGeneration, session.token, signal)) return null
-      if (!this.directoryStatusCurrent(statusIntent)) return null
-      this.update({ directoryStatus: response.status })
-      return response.status
-    } catch (cause) {
-      if (this.directoryRequestCurrent(gen, sessionGeneration, session.token, signal)) {
-        if (this.isUnauthorized(cause)) void this.expire()
-      }
-      return null
-    }
+  requestDirectoryRefresh(signal?: AbortSignal): Promise<DirectoryStatus | null> {
+    return this.directory.requestDirectoryRefresh(this.adapter, signal)
   }
 
   /** The display name the directory reported for one account, if any. */
@@ -867,85 +587,44 @@ export class ChatService {
    * refuses rather than promoting a protocol-owned entry, and the message says
    * so instead of pretending the add worked.
    */
-  async addContact(peerId: string, remark?: string): Promise<boolean> {
+  addContact(peerId: string, remark?: string): Promise<boolean> {
     const current = this.snapshot.session
     const name = peerId.trim()
-    if (!current || !name) return false
-    const gen = this.generation
-    try {
-      await this.adapter.addContact(current, name, remark?.trim() || undefined)
-      if (gen !== this.generation) return false
-      this.update({ error: '' })
-      this.refreshSidebar()
-      return true
-    } catch (cause) {
-      if (gen !== this.generation) return false
-      if (this.isUnauthorized(cause)) {
-        void this.expire()
-        return false
-      }
-      this.update({
-        error:
-          cause instanceof ApiError && cause.status === 409
-            ? errorCopy.contactExists
-            : describeError(cause),
-      })
-      return false
-    }
+    if (!current || !name) return Promise.resolve(false)
+    return this.mutateContact(
+      () => this.adapter.addContact(current, name, remark?.trim() || undefined),
+      errorCopy.contactExists,
+    )
   }
 
   /** Set or clear a manual contact's local remark. */
-  async setContactRemark(peer: string, remark: string | null): Promise<boolean> {
+  setContactRemark(peer: string, remark: string | null): Promise<boolean> {
     const current = this.snapshot.session
-    if (!current) return false
-    const gen = this.generation
-    try {
-      await this.adapter.updateContact(current, peer, remark?.trim() || null)
-      if (gen !== this.generation) return false
-      this.update({ error: '' })
-      this.refreshSidebar()
-      return true
-    } catch (cause) {
-      if (gen !== this.generation) return false
-      if (this.isUnauthorized(cause)) {
-        void this.expire()
-        return false
-      }
-      this.update({
-        error:
-          cause instanceof ApiError && cause.status === 409
-            ? errorCopy.contactReadOnly
-            : describeError(cause),
-      })
-      return false
-    }
+    if (!current) return Promise.resolve(false)
+    return this.mutateContact(
+      () => this.adapter.updateContact(current, peer, remark?.trim() || null),
+      errorCopy.contactReadOnly,
+    )
   }
 
   /** Remove a manual contact; its messages stay readable. */
-  async removeContact(peer: string): Promise<boolean> {
+  removeContact(peer: string): Promise<boolean> {
     const current = this.snapshot.session
-    if (!current) return false
-    const gen = this.generation
-    try {
-      await this.adapter.deleteContact(current, peer)
-      if (gen !== this.generation) return false
-      this.update({ error: '' })
-      this.refreshSidebar()
-      return true
-    } catch (cause) {
-      if (gen !== this.generation) return false
-      if (this.isUnauthorized(cause)) {
-        void this.expire()
-        return false
-      }
-      this.update({
-        error:
-          cause instanceof ApiError && cause.status === 409
-            ? errorCopy.contactReadOnly
-            : describeError(cause),
-      })
-      return false
-    }
+    if (!current) return Promise.resolve(false)
+    return this.mutateContact(
+      () => this.adapter.deleteContact(current, peer),
+      errorCopy.contactReadOnly,
+    )
+  }
+
+  private mutateContact(request: () => Promise<unknown>, conflict: string): Promise<boolean> {
+    return mutateContact(request, conflict, {
+      generation: () => this.generation,
+      update: (patch) => this.update(patch),
+      refreshSidebar: () => this.refreshSidebar(),
+      isUnauthorized: (cause) => this.isUnauthorized(cause),
+      expire: () => this.expire(),
+    })
   }
 
   /**
@@ -998,7 +677,7 @@ export class ChatService {
     try {
       const loaded = await this.adapter.loadMessages(current, peer)
       if (gen !== this.generation || this.snapshot.peer !== peer) return
-      this.mergeHistory(loaded)
+      this.update(mergeHistory(this.snapshot, loaded))
     } catch (cause) {
       if (gen !== this.generation || this.snapshot.peer !== peer) return
       if (this.isUnauthorized(cause)) {
@@ -1091,11 +770,6 @@ export class ChatService {
     this.reset()
   }
 
-  private releaseImages(): void {
-    for (const url of this.imageUrls.values()) URL.revokeObjectURL(url)
-    this.imageUrls.clear()
-  }
-
   private reset(): void {
     this.wasConnected = false
     this.historySeq += 1
@@ -1103,10 +777,10 @@ export class ChatService {
     this.appliedContactsSeq = 0
     this.conversationsSeq = 0
     this.appliedConversationsSeq = 0
-    this.directoryScan = null
+    this.directory.scan.clear()
     // A session change makes every in-flight directory answer stale.
-    this.directoryCohort += 1
-    this.releaseImages()
+    this.directory.supersede()
+    this.images.release()
     this.update({
       session: null,
       signedIn: false,
@@ -1136,7 +810,7 @@ export class ChatService {
       if (gen !== this.generation) return
       if (requestId !== this.historySeq) return
       if (this.snapshot.peer !== next) return
-      this.mergeHistory(loaded)
+      this.update(mergeHistory(this.snapshot, loaded))
     } catch (cause) {
       if (gen !== this.generation) return
       if (requestId !== this.historySeq) return
@@ -1278,34 +952,14 @@ export class ChatService {
    * The bytes are fetched with the session token, so the URL is a short-lived
    * blob URL held by this service and revoked when the session ends.
    */
-  async loadMessageImage(messageId: string): Promise<string | null> {
-    const cached = this.imageUrls.get(messageId)
-    if (cached) return cached
-    const session = this.snapshot.session
-    if (!session) return null
-    const gen = this.generation
-    const pending = this.imageLoads.get(messageId)
-    if (pending?.generation === gen) return pending.promise
-    const entry = {
-      generation: gen,
-      promise: (async () => {
-        try {
-          const blob = await this.adapter.loadMessageImage(session, messageId)
-          if (!this.isSameSession(gen, session)) return null
-          const url = URL.createObjectURL(blob)
-          this.imageUrls.set(messageId, url)
-          return url
-        } catch {
-          return null
-        }
-      })(),
-    }
-    this.imageLoads.set(messageId, entry)
-    try {
-      return await entry.promise
-    } finally {
-      if (this.imageLoads.get(messageId) === entry) this.imageLoads.delete(messageId)
-    }
+  loadMessageImage(messageId: string): Promise<string | null> {
+    return this.images.load(
+      messageId,
+      this.snapshot.session,
+      this.generation,
+      this.adapter,
+      (gen, session) => this.isSameSession(gen, session),
+    )
   }
 
   /**

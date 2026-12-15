@@ -2027,21 +2027,7 @@ fn format_create_date(unix_seconds: u32) -> String {
     let Ok(now) = time::OffsetDateTime::from_unix_timestamp(i64::from(unix_seconds)) else {
         return String::new();
     };
-    let hour = now.hour();
-    let hour12 = match hour % 12 {
-        0 => 12,
-        other => other,
-    };
-    format!(
-        "{}/{}/{} {}:{:02}:{:02} {}",
-        u8::from(now.month()),
-        now.day(),
-        now.year(),
-        hour12,
-        now.minute(),
-        now.second(),
-        if hour < 12 { "AM" } else { "PM" }
-    )
+    crate::gateway::format_create_date(now)
 }
 
 fn random_prefix() -> [u8; 8] {

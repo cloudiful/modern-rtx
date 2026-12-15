@@ -1,7 +1,6 @@
 import type {
   AdapterCapabilities,
   ChatAdapter,
-  ConnectionState,
   Contact,
   ConversationSummary,
   DeleteContactResponse,
@@ -497,6 +496,3 @@ function parseServerFrame(data: unknown): ServerFrame | null {
       return null
   }
 }
-
-/** Connection state re-export for consumers that only import the adapter. */
-export type { ConnectionState }
