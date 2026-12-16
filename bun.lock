@@ -9,7 +9,7 @@
       "name": "@modern-rtx/desktop",
       "version": "0.1.0",
       "dependencies": {
-        "@cloudiful/ui": "git+https://github.com/cloudiful/ui.git#6d18642f93949202b80638c8bae14fe989fc0282",
+        "@cloudiful/ui": "git+https://github.com/cloudiful/ui.git#main",
         "@fontsource-variable/geist": "5.3.1",
         "class-variance-authority": "0.7.1",
         "cn": "0.5.2",
